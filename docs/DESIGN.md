@@ -29,7 +29,7 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 - Targets: IP, CIDR, hostname, or ranges (`10.0.0.1-20`). `-` reads from stdin.
 - `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default), `top1000`, `all`.
 - `--timeout <ms>` (default 1500), `--concurrency <n>` (default 256), `--rate <pps>`.
-- `--detect none|banner|full` (default `banner`).
+- `--detect none|banner|full|agents` (default `banner`).
 - `--fields host,port,service.name`: projects fields to save tokens.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
 - `--budget <s>`: hard time limit. When it runs out, emit a `summary` with `"partial":true`.
@@ -67,7 +67,34 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 
 Signatures live in a data file embedded at compile time, readable and easy to extend.
 
-## 6. Architecture (Blood)
+## 6. AI agent and service discovery (`--detect agents`)
+
+pang identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
+
+| Category | Signals (examples) |
+|---|---|
+| MCP servers (Streamable HTTP / SSE) | `POST /mcp` with `initialize`, `GET /sse`; reports `serverInfo`, tools, and whether it requires auth |
+| A2A agents | `/.well-known/agent.json` (Agent Card): name, skills, endpoints |
+| OpenAI-compatible APIs | `GET /v1/models` (vLLM, LM Studio :1234, LocalAI, llama.cpp server :8080, LiteLLM :4000) |
+| Ollama | `:11434`, `GET /api/tags` returns the loaded models |
+| Agent frameworks and UIs | LangServe (`/docs`, `/invoke`), Open WebUI, Gradio, Streamlit, ComfyUI :8188, Jupyter :8888 |
+| Vector databases | Qdrant :6333, Chroma :8000, Weaviate :8080, Milvus :19530 |
+
+Added fields in the `port` event:
+
+```json
+{"v":1,"type":"port","host":"10.0.0.7","port":11434,"state":"open",
+ "service":{"name":"ollama","version":"0.5.1","confidence":0.99},
+ "ai":{"kind":"model-server","auth":false,"models":["llama3.1:8b"],"risk":"unauthenticated"}}
+```
+
+- `ai.kind`: `mcp-server`, `a2a-agent`, `model-server`, `agent-ui`, `vector-db`.
+- `ai.auth`: whether it requires authentication (checked without credentials, and nothing is ever invoked).
+- `ai.risk`: a short label (`unauthenticated`, `exposed-tools`, `public-bind`), so an agent can prioritise.
+- Probes are **read-only**: they list, they never call tools or generate tokens.
+- `pang scan 10.0.0.0/24 --detect agents` scans only the relevant ports (preset `ai`), which makes it fast.
+
+## 7. Architecture (Blood)
 
 ```
 src/
@@ -75,6 +102,7 @@ src/
   targets.blood     Target expansion (CIDR, ranges, DNS)        needs { Net }
   scanner.blood     Concurrent connect scan with timeouts       needs { Net, Clock, Tasks }
   detect/           Banners, probes, TLS, signatures            needs { Net, Clock }
+  detect/ai.blood   MCP, A2A, model servers, vector DBs         needs { Net, Clock }
   output.blood      NDJSON / human / field projection
   mcp.blood         MCP server over stdio
   schema.blood      JSON Schema and describe
@@ -82,14 +110,14 @@ src/
 
 Blood's effect system makes the capabilities auditable: `output.blood` cannot open sockets, and no module touches the filesystem.
 
-## 7. Safety
+## 8. Safety
 
 - Refuses public ranges larger than `/24` without `--i-have-authorization`.
 - `--scope <file|cidr>`: an allowlist; anything outside it is rejected with `E_SCOPE`.
 - Default rate limit that is conservative, so it does not saturate networks.
 - In MCP mode, the scope must be set when the server starts. The model cannot widen it.
 
-## 8. CI / Releases
+## 9. CI / Releases
 
 GitHub Actions workflows, to be added when the compiler is published:
 
@@ -105,14 +133,14 @@ GitHub Actions workflows, to be added when the compiler is published:
 | windows-x86_64 | `windows-latest` |
 | android-arm64 (Termux) | Cross-compile or native build in Termux (depends on the compiler) |
 
-## 9. Roadmap
+## 10. Roadmap
 
 - **v0.1**: TCP connect scan, NDJSON, banners, `describe`/`schema`, CI on every platform.
 - **v0.2**: Active probes, TLS, `--fields`, `--budget`.
-- **v0.3**: MCP server.
+- **v0.3**: MCP server + AI agent and service discovery (`--detect agents`).
 - **v0.4**: UDP for common services (DNS, SNMP, NTP), plus IPv6.
 
-## 10. Open questions (depend on the compiler)
+## 11. Open questions (depend on the compiler)
 
 - Socket API and timeouts in Blood's stdlib.
 - Concurrency model (`Tasks`: work stealing? async?).
