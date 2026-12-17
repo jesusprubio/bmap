@@ -2,14 +2,14 @@
 
 **The first network mapper built for (and by) AI agents.** IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
 
-Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `bmap` is to `nmap` what `bfd` is to `fd`.
+Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
 > **Status: design phase.** The Blood compiler is not public yet. Code and CI builds come when it ships.
 > The design lives in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Why "for agents"?
 
-Classic scanners (nmap, masscan, rustscan) are built for humans. Their output is meant to be read by a person, they show progress bars, and their flags have grown over decades. An agent has to parse that text, guess what failed, and spend a lot of tokens doing it.
+Classic scanners are built for humans. Their output is meant to be read by a person, they show progress bars, and their flags have grown over decades. An agent has to parse that text, guess what failed, and spend a lot of tokens doing it.
 
 bmap turns this around:
 
@@ -18,11 +18,11 @@ bmap turns this around:
 | Output | Text for humans | NDJSON by default: one JSON event per line, with a versioned schema |
 | Errors | Free text on stderr | Typed errors (`code`, `message`, `hint`) and stable exit codes |
 | Discovery | `man` page | `bmap schema` and `bmap describe` return the contract as JSON |
-| Integration | Needs wrappers (MCP servers around nmap) | None needed: the CLI itself is the agent interface. Any agent with a shell can use it |
+| Integration | Needs wrappers (MCP servers around the scanner) | None needed: the CLI itself is the agent interface. Any agent with a shell can use it |
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer or medium (nmap, arp-scan, SIP scanners, Wi-Fi and Bluetooth tools) | One tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
+| Coverage | One tool per layer or medium (port scanners, ARP scanners, SIP scanners, Wi-Fi and Bluetooth tools) | One tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
 | UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | `--detect agents`: finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |

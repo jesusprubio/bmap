@@ -181,7 +181,7 @@ Signatures and probes live in a data file embedded at compile time, readable and
 
 ### 6.5 Custom payloads
 
-UDP services usually ignore an empty datagram, so a UDP scan is only as good as the bytes it sends. bmap lets the caller choose them, so an agent can send whatever fits the service it is looking for. (The same idea as `-cp` / `--connect-payload` in naabu, contributed by the author of bmap.)
+UDP services usually ignore an empty datagram, so a UDP scan is only as good as the bytes it sends. bmap lets the caller choose them, so an agent can send whatever fits the service it is looking for.
 
 ```console
 $ bmap scan 10.0.0.5 -p U:5060 --payload builtin:sip-options
@@ -228,7 +228,7 @@ Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|e
 | `memcached-version` | udp/11211 | `version` (not `stats`, to keep replies small) |
 | `http-get` | tcp/80, 8000, 8080, 8888 | `GET /` |
 
-**Why not Nmap's lists.** `nmap-payloads` and `nmap-service-probes` are under the Nmap Public Source License, which is not compatible with shipping them inside an MIT project. bmap does not copy, translate, or derive from them. (naabu avoids the issue by reading the file from a local Nmap install at runtime; bmap does not depend on Nmap.)
+**Our own data.** Payloads, signatures, and port lists are written by us from public specifications and our own measurements, so everything ships under the project's MIT license. bmap does not copy, translate, or derive from other scanners' databases.
 
 ### 6.6 Wi-Fi (802.11)
 
