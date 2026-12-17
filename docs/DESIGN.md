@@ -47,6 +47,8 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 
 `service`: `name`, `product?`, `version?`, `tls?{version,cn,san,alpn}`, `banner?` (truncated to 256 bytes, escaped), `confidence` (0–1), `method` (`banner`/`probe`/`port-guess`).
 
+The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`scripts/validate_fixtures.py`). `bmap schema` prints this same file.
+
 ## 4. Exit codes
 
 | Code | Meaning |
@@ -57,6 +59,18 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 | 3 | Out of scope or refused for safety |
 | 4 | Budget exhausted (partial results) |
 | 5 | Internal error |
+
+Error codes (`error.code`):
+
+| Code | Meaning |
+|---|---|
+| `E_USAGE` | Invalid flags or arguments |
+| `E_TARGET` | Invalid target (bad IP, CIDR, or range) |
+| `E_RESOLVE` | Hostname could not be resolved |
+| `E_SCOPE` | Target out of scope or refused for safety |
+| `E_UNREACHABLE` | Host or network unreachable |
+| `E_BUDGET` | Time budget exhausted |
+| `E_INTERNAL` | Bug in bmap |
 
 ## 5. Service detection
 
@@ -90,6 +104,7 @@ Added fields in the `port` event:
 
 - `ai.kind`: `mcp-server`, `a2a-agent`, `model-server`, `agent-ui`, `vector-db`.
 - `ai.auth`: whether it requires authentication (checked without credentials, and nothing is ever invoked).
+- `ai.models` / `ai.tools`: loaded models, or tool names an MCP server exposes (listed, never called).
 - `ai.risk`: a short label (`unauthenticated`, `exposed-tools`, `public-bind`), so an agent can prioritise.
 - Probes are **read-only**: they list, they never call tools or generate tokens.
 - `bmap scan 10.0.0.0/24 --detect agents` scans only the relevant ports (preset `ai`), which makes it fast.

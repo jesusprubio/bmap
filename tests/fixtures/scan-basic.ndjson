@@ -1,0 +1,5 @@
+{"v":1,"type":"start","targets":1,"ports":100,"ts":"2026-12-17T10:00:00Z","args":["scan","192.0.2.10","--ports","top100"]}
+{"v":1,"type":"host","host":"192.0.2.10","ip":"192.0.2.10","state":"up"}
+{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open","service":{"name":"ssh","product":"OpenSSH","version":"9.6","banner":"SSH-2.0-OpenSSH_9.6","confidence":0.98,"method":"banner"},"rtt_ms":12}
+{"v":1,"type":"port","host":"192.0.2.10","port":443,"proto":"tcp","state":"open","service":{"name":"https","tls":{"version":"1.3","cn":"example.org","san":["example.org","www.example.org"],"alpn":"h2"},"confidence":0.95,"method":"probe"},"rtt_ms":14}
+{"v":1,"type":"summary","open":2,"closed":97,"filtered":1,"hosts_up":1,"duration_ms":842,"partial":false,"exit":0}

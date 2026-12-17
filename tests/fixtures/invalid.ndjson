@@ -1,0 +1,4 @@
+{"v":2,"type":"start","targets":1,"ports":1,"ts":"2026-12-17T10:00:00Z"}
+{"v":1,"type":"port","host":"192.0.2.10","port":70000,"proto":"tcp","state":"open"}
+{"v":1,"type":"error","code":"SOMETHING","message":"free text"}
+{"v":1,"type":"summary","open":1}

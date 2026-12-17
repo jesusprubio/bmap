@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    name: Event schema and fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "jsonschema[format]==4.26.0"
+      - run: python scripts/validate_fixtures.py
+
+  # The build matrix (linux, macos, windows, android/termux) is added when the
+  # Blood compiler is published. See docs/DESIGN.md, section "CI / Releases".

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:bmap:schema:v1:event",
+  "title": "bmap event (schema v1)",
+  "description": "One line of bmap NDJSON output. Every event has a schema version `v` and a `type`.",
+  "type": "object",
+  "required": ["v", "type"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "enum": ["start", "host", "port", "error", "summary"] }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/start" },
+    { "$ref": "#/$defs/host" },
+    { "$ref": "#/$defs/port" },
+    { "$ref": "#/$defs/error" },
+    { "$ref": "#/$defs/summary" }
+  ],
+  "$defs": {
+    "ts": { "type": "string", "format": "date-time" },
+    "ip": {
+      "type": "string",
+      "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+    },
+    "port_number": { "type": "integer", "minimum": 1, "maximum": 65535 },
+
+    "start": {
+      "type": "object",
+      "required": ["v", "type", "targets", "ports", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "start" },
+        "targets": { "type": "integer", "minimum": 0, "description": "Number of hosts after target expansion." },
+        "ports": { "type": "integer", "minimum": 0, "description": "Number of ports to scan per host." },
+        "ts": { "$ref": "#/$defs/ts" },
+        "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments the scan was started with." }
+      }
+    },
+
+    "host": {
+      "type": "object",
+      "required": ["v", "type", "host", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "host" },
+        "host": { "type": "string", "description": "Target as given (hostname or IP)." },
+        "ip": { "$ref": "#/$defs/ip" },
+        "state": { "enum": ["up", "down", "unknown"] }
+      }
+    },
+
+    "port": {
+      "type": "object",
+      "required": ["v", "type", "host", "port", "proto", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "port" },
+        "host": { "type": "string" },
+        "port": { "$ref": "#/$defs/port_number" },
+        "proto": { "enum": ["tcp", "udp"] },
+        "state": { "enum": ["open", "closed", "filtered"] },
+        "service": { "$ref": "#/$defs/service" },
+        "ai": { "$ref": "#/$defs/ai" },
+        "rtt_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "service": {
+      "type": "object",
+      "required": ["name", "confidence", "method"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "Lowercase service name, e.g. ssh, http, ollama." },
+        "product": { "type": "string" },
+        "version": { "type": "string" },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": { "enum": ["1.0", "1.1", "1.2", "1.3"] },
+            "cn": { "type": "string" },
+            "san": { "type": "array", "items": { "type": "string" } },
+            "alpn": { "type": "string" }
+          }
+        },
+        "banner": { "type": "string", "maxLength": 256, "description": "First bytes received, escaped, truncated to 256 bytes." },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "method": { "enum": ["banner", "probe", "port-guess"] }
+      }
+    },
+
+    "ai": {
+      "type": "object",
+      "required": ["kind", "auth"],
+      "additionalProperties": false,
+      "description": "Present only with --detect agents, when the service is AI infrastructure.",
+      "properties": {
+        "kind": { "enum": ["mcp-server", "a2a-agent", "model-server", "agent-ui", "vector-db"] },
+        "auth": { "type": "boolean", "description": "true if the service requires authentication." },
+        "models": { "type": "array", "items": { "type": "string" } },
+        "tools": { "type": "array", "items": { "type": "string" }, "description": "Tool names exposed by an MCP server, listed without calling them." },
+        "risk": { "enum": ["unauthenticated", "exposed-tools", "public-bind"] }
+      }
+    },
+
+    "error": {
+      "type": "object",
+      "required": ["v", "type", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "error" },
+        "code": {
+          "enum": ["E_USAGE", "E_TARGET", "E_RESOLVE", "E_SCOPE", "E_UNREACHABLE", "E_BUDGET", "E_INTERNAL"],
+          "description": "Stable machine-readable error code. See docs/DESIGN.md."
+        },
+        "message": { "type": "string" },
+        "hint": { "type": "string", "description": "What to do next to fix the error." },
+        "host": { "type": "string" },
+        "port": { "$ref": "#/$defs/port_number" }
+      }
+    },
+
+    "summary": {
+      "type": "object",
+      "required": ["v", "type", "open", "closed", "filtered", "duration_ms", "partial", "exit"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "summary" },
+        "open": { "type": "integer", "minimum": 0 },
+        "closed": { "type": "integer", "minimum": 0 },
+        "filtered": { "type": "integer", "minimum": 0 },
+        "hosts_up": { "type": "integer", "minimum": 0 },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "partial": { "type": "boolean", "description": "true if the scan stopped early (budget, interruption)." },
+        "exit": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5], "description": "Process exit code." }
+      }
+    }
+  }
+}
