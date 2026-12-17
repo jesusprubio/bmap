@@ -23,6 +23,7 @@ bmap turns this around:
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
 | Coverage | One tool per layer or medium (nmap, arp-scan, SIP scanners, Wi-Fi and Bluetooth tools) | One tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
+| UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | `--detect agents`: finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
 

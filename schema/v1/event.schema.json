@@ -268,6 +268,38 @@
         },
         "reason": {
           "$ref": "#/$defs/reason"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "size"
+          ],
+          "description": "What bmap sent to the port (UDP datagram, or bytes after a TCP connect).",
+          "properties": {
+            "source": {
+              "enum": [
+                "custom",
+                "builtin",
+                "empty"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "description": "Built-in payload name, when source is builtin."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1400
+            }
+          }
+        },
+        "response": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "First bytes of the reply, hex encoded (at most 256 bytes). Only with --show-response."
         }
       }
     },

@@ -27,6 +27,7 @@ Every decision is checked against one question: *can an agent use it correctly o
 | `bmap probe <host:port>` | Detailed fingerprint of a single port |
 | `bmap wifi` | Maps Wi-Fi networks (access points) and, with a monitor-mode adapter, client devices |
 | `bmap bt` | Maps Bluetooth Classic and Bluetooth Low Energy devices |
+| `bmap payloads [name]` | Built-in payload library as JSON: name, protocol, ports, bytes, description, and the specification it was written from |
 | `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
 | `bmap describe` | The CLI contract as JSON |
 | `bmap schema [event]` | JSON Schema for the events |
@@ -40,6 +41,8 @@ Every decision is checked against one question: *can an agent use it correctly o
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout <ms>` (default 1500), `--concurrency <n>` (default 256), `--rate <pps>`.
 - `--detect none|banner|full|agents` (default `banner`).
+- `--payload [<port-spec>=]<payload>`: what to send to UDP ports (and to TCP ports after connecting). Repeatable. See section 6.5.
+- `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
 - `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: projects fields to save tokens.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
@@ -163,7 +166,7 @@ After a port is found open, bmap identifies the service with a passive banner, p
 | TLS (any port) | ClientHello, reads the certificate | `tls{version,cn,san,alpn,issuer,not_after}` | Supported versions and cipher suites |
 | SIP (UDP/TCP 5060, TLS 5061) | `OPTIONS` | `sip{user_agent,server,allow,methods}` | Extension enumeration (`REGISTER`/`INVITE` with no call), like classic SIP auditing tools |
 | DNS (53) | `version.bind` CHAOS, query for `.` | `dns{version,recursion}` | Zone transfer attempt (`AXFR`) |
-| SNMP (161/udp) | `get sysDescr` with community `public` (v1/v2c), engine ID discovery (v3) | `snmp{version,sys_descr,engine_id}` | — |
+| SNMP (161/udp) | SNMPv3 engine ID discovery (no credentials) | `snmp{version,engine_id}` | — |
 | NTP (123/udp) | `version` mode 3 query | `ntp{stratum,version}` | — |
 | SSH | Banner | `ssh{version,kex,hostkey_types}` | — |
 | SMB/NetBIOS (445/139) | Negotiate | `smb{dialects,signing,os}` | — |
@@ -176,7 +179,58 @@ After a port is found open, bmap identifies the service with a passive banner, p
 
 Signatures and probes live in a data file embedded at compile time, readable and easy to extend.
 
-### 6.5 Wi-Fi (802.11)
+### 6.5 Custom payloads
+
+UDP services usually ignore an empty datagram, so a UDP scan is only as good as the bytes it sends. bmap lets the caller choose them, so an agent can send whatever fits the service it is looking for. (The same idea as `-cp` / `--connect-payload` in naabu, contributed by the author of bmap.)
+
+```console
+$ bmap scan 10.0.0.5 -p U:5060 --payload builtin:sip-options
+$ bmap scan 10.0.0.5 -p U:9999 --payload hex:deadbeef
+$ bmap scan 10.0.0.0/24 -p U:53,5060,9999 --payload U:9999=text:'HELLO {host}\r\n' --payload U:5060=builtin:sip-options
+```
+
+**Syntax:** `--payload [<port-spec>=]<payload>`, repeatable.
+
+- `<port-spec>`: the same syntax as `--ports` (`U:5060`, `U:5060-5070`, `T:8080`). Without it, the payload applies to every scanned port of the protocol it is meant for (UDP by default).
+- `<payload>`:
+  - `hex:<bytes>`: raw bytes in hex.
+  - `b64:<bytes>`: raw bytes in base64.
+  - `text:<string>`: UTF-8 text with escapes (`\r`, `\n`, `\t`, `\xNN`) and placeholders.
+  - `builtin:<name>`: an entry of the built-in library (`bmap payloads` lists them).
+  - `@<file>`: raw bytes from a file. This is the only flag that uses the `Fs` effect.
+  - `empty`: an empty datagram (the classic behaviour).
+
+**Placeholders** (in `text:` and in built-in text payloads): `{host}` (target), `{port}` (target port), `{lhost}` / `{lport}` (local address and port of the socket), `{rand_hex:N}` (N random hex digits, new for each probe). Needed by protocols that carry addresses, such as SIP.
+
+**Which payload is sent**, from highest to lowest priority:
+
+1. A `--payload` whose `<port-spec>` matches the port.
+2. A `--payload` without `<port-spec>`.
+3. The built-in payload for that port (`data/payloads.json`), if any.
+4. An empty datagram.
+
+Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|empty","name":"…","size":N}`, so the agent always knows which probe produced which answer.
+
+**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
+
+**Built-in library** (`data/payloads.json`, schema in `schema/v1/payloads.schema.json`): written by us from the public specifications (RFCs and protocol documents), each entry with its reference, under the project's MIT license. CI checks the format, the hex, the placeholders, and the size, and each entry was checked by parsing it with an independent implementation (dnspython, scapy, pysnmp).
+
+| Name | Proto/port | What it asks |
+|---|---|---|
+| `dns-version-bind` | udp/53 | `version.bind` TXT, CHAOS class |
+| `ntp-client` | udp/123 | NTPv4 client request |
+| `snmp-v3-discovery` | udp/161 | SNMPv3 engine discovery, no credentials |
+| `sip-options` | udp/5060 | SIP `OPTIONS` |
+| `ssdp-msearch` | udp/1900 | Unicast SSDP `M-SEARCH` |
+| `mdns-services` | udp/5353 | DNS-SD service types |
+| `netbios-nbstat` | udp/137 | NetBIOS node status |
+| `coap-well-known-core` | udp/5683 | CoAP `GET /.well-known/core` |
+| `memcached-version` | udp/11211 | `version` (not `stats`, to keep replies small) |
+| `http-get` | tcp/80, 8000, 8080, 8888 | `GET /` |
+
+**Why not Nmap's lists.** `nmap-payloads` and `nmap-service-probes` are under the Nmap Public Source License, which is not compatible with shipping them inside an MIT project. bmap does not copy, translate, or derive from them. (naabu avoids the issue by reading the file from a local Nmap install at runtime; bmap does not depend on Nmap.)
+
+### 6.6 Wi-Fi (802.11)
 
 | Technique | What it maps | Needs |
 |---|---|---|
@@ -186,7 +240,7 @@ Signatures and probes live in a data file embedded at compile time, readable and
 
 All Wi-Fi techniques are **passive** (`wifi-scan` uses the OS's normal active scan). No deauthentication, no frame injection, no handshake capture, no cracking.
 
-### 6.6 Bluetooth
+### 6.7 Bluetooth
 
 | Technique | What it maps | Needs |
 |---|---|---|
@@ -195,7 +249,7 @@ All Wi-Fi techniques are **passive** (`wifi-scan` uses the OS's normal active sc
 | `ble-gatt` | Lists the GATT services and characteristics of a BLE device (read-only discovery: no pairing, no writes) | Connection to the device. Requires `--intrusive` |
 | `bt-sdp` | Lists the SDP services of a Classic device (no pairing) | Requires `--intrusive` |
 
-### 6.7 Wireless platform support
+### 6.8 Wireless platform support
 
 | | Linux | macOS | Windows | Android (Termux) |
 |---|---|---|---|---|
@@ -249,6 +303,7 @@ src/
   app/ai.blood      MCP, A2A, model servers, vector DBs         needs { Net, Clock }
   wifi/             wifi-scan, wifi-beacons, wifi-clients       needs { Net, Clock }
   bt/               ble-scan, bt-inquiry, ble-gatt, bt-sdp      needs { Net, Clock }
+  payloads.blood    --payload parsing, placeholders, built-in library
   output.blood      NDJSON / human / field projection
   schema.blood      JSON Schema and describe
 ```
@@ -286,7 +341,7 @@ GitHub Actions workflows, to be added when the compiler is published:
 Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
 - **v0.1**: `connect`, `tcp-connect` discovery, NDJSON, banners, `describe`/`schema`/`techniques`, CI on every platform.
-- **v0.2**: `udp` with protocol payloads, application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
+- **v0.2**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
 - **v0.3**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
 - **v0.4**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
 - **v0.5**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
