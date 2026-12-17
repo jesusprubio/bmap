@@ -1,12 +1,12 @@
-# pang — Design
+# bmap — Design
 
 Goal: the reference port and service scanner for AI agents. Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
 ## 1. Principles
 
 1. **Machine-readable output first.** NDJSON on stdout by default. Human output (`--human`) is optional.
-2. **Versioned contract.** Every event carries `"v"`. Breaking changes bump the version, and `pang schema` returns the JSON Schema.
-3. **Self-describing.** `pang describe` returns commands, flags, defaults, and examples as JSON. An agent never needs the man page.
+2. **Versioned contract.** Every event carries `"v"`. Breaking changes bump the version, and `bmap schema` returns the JSON Schema.
+3. **Self-describing.** `bmap describe` returns commands, flags, defaults, and examples as JSON. An agent never needs the man page.
 4. **Typed errors.** `{"type":"error","code":"E_SCOPE","message":"...","hint":"..."}` plus stable exit codes.
 5. **Streaming.** Each result is emitted as soon as it is known, so an agent can stop early.
 6. **Deterministic and non-interactive.** No prompts and no TTY output. With `--seed`, results come out in a reproducible order.
@@ -18,11 +18,11 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 
 | Command | What it does |
 |---|---|
-| `pang scan <targets>` | Port scan plus service detection |
-| `pang probe <host:port>` | Detailed fingerprint of a single port |
-| `pang describe` | The CLI contract as JSON |
-| `pang schema [event]` | JSON Schema for the events |
-| `pang version` | `{"version":"…","schema":1,"platform":"…"}` |
+| `bmap scan <targets>` | Port scan plus service detection |
+| `bmap probe <host:port>` | Detailed fingerprint of a single port |
+| `bmap describe` | The CLI contract as JSON |
+| `bmap schema [event]` | JSON Schema for the events |
+| `bmap version` | `{"version":"…","schema":1,"platform":"…"}` |
 
 ### Main `scan` flags
 
@@ -69,7 +69,7 @@ Signatures live in a data file embedded at compile time, readable and easy to ex
 
 ## 6. AI agent and service discovery (`--detect agents`)
 
-pang identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
+bmap identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
 
 | Category | Signals (examples) |
 |---|---|
@@ -92,7 +92,7 @@ Added fields in the `port` event:
 - `ai.auth`: whether it requires authentication (checked without credentials, and nothing is ever invoked).
 - `ai.risk`: a short label (`unauthenticated`, `exposed-tools`, `public-bind`), so an agent can prioritise.
 - Probes are **read-only**: they list, they never call tools or generate tokens.
-- `pang scan 10.0.0.0/24 --detect agents` scans only the relevant ports (preset `ai`), which makes it fast.
+- `bmap scan 10.0.0.0/24 --detect agents` scans only the relevant ports (preset `ai`), which makes it fast.
 
 ## 7. Architecture (Blood)
 
@@ -114,7 +114,7 @@ Blood's effect system makes the capabilities auditable: `output.blood` cannot op
 - Refuses public ranges larger than `/24` without `--i-have-authorization`.
 - `--scope <file|cidr>`: an allowlist; anything outside it is rejected with `E_SCOPE`.
 - Default rate limit that is conservative, so it does not saturate networks.
-- `PANG_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
+- `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
 ## 9. CI / Releases
 
