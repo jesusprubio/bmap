@@ -11,7 +11,8 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 5. **Streaming.** Each result is emitted as soon as it is known, so an agent can stop early.
 6. **Deterministic and non-interactive.** No prompts and no TTY output. With `--seed`, results come out in a reproducible order.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
-8. **Least privilege.** Connect scan (no root needed, works in Termux). Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
+8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
+9. **Least privilege.** Connect scan (no root needed, works in Termux). Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
 
 ## 2. Commands
 
@@ -21,7 +22,6 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 | `pang probe <host:port>` | Detailed fingerprint of a single port |
 | `pang describe` | The CLI contract as JSON |
 | `pang schema [event]` | JSON Schema for the events |
-| `pang mcp` | MCP server over stdio (tools: `scan`, `probe`, `describe`) |
 | `pang version` | `{"version":"…","schema":1,"platform":"…"}` |
 
 ### Main `scan` flags
@@ -104,7 +104,6 @@ src/
   detect/           Banners, probes, TLS, signatures            needs { Net, Clock }
   detect/ai.blood   MCP, A2A, model servers, vector DBs         needs { Net, Clock }
   output.blood      NDJSON / human / field projection
-  mcp.blood         MCP server over stdio
   schema.blood      JSON Schema and describe
 ```
 
@@ -115,7 +114,7 @@ Blood's effect system makes the capabilities auditable: `output.blood` cannot op
 - Refuses public ranges larger than `/24` without `--i-have-authorization`.
 - `--scope <file|cidr>`: an allowlist; anything outside it is rejected with `E_SCOPE`.
 - Default rate limit that is conservative, so it does not saturate networks.
-- In MCP mode, the scope must be set when the server starts. The model cannot widen it.
+- `PANG_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
 ## 9. CI / Releases
 
@@ -137,7 +136,7 @@ GitHub Actions workflows, to be added when the compiler is published:
 
 - **v0.1**: TCP connect scan, NDJSON, banners, `describe`/`schema`, CI on every platform.
 - **v0.2**: Active probes, TLS, `--fields`, `--budget`.
-- **v0.3**: MCP server + AI agent and service discovery (`--detect agents`).
+- **v0.3**: AI agent and service discovery (`--detect agents`).
 - **v0.4**: UDP for common services (DNS, SNMP, NTP), plus IPv6.
 
 ## 11. Open questions (depend on the compiler)

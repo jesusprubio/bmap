@@ -18,7 +18,7 @@ pang turns this around:
 | Output | Text for humans | NDJSON by default: one JSON event per line, with a versioned schema |
 | Errors | Free text on stderr | Typed errors (`code`, `message`, `hint`) and stable exit codes |
 | Discovery | `man` page | `pang schema` and `pang describe` return the contract as JSON |
-| Integration | Wrap the CLI | Built-in MCP server (`pang mcp`) |
+| Integration | Needs wrappers (MCP servers around nmap) | None needed: the CLI itself is the agent interface. Any agent with a shell can use it |
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
