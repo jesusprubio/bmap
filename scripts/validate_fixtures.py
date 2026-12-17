@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Validate NDJSON fixtures against the bmap event schema.
+"""Validate NDJSON fixtures and doc examples against the bmap event schema.
 
 Every file in tests/fixtures/ must be valid, except invalid*.ndjson, where
 every line must be rejected. This keeps the schema and the examples in sync
-until the Blood implementation can produce real output.
+until the Blood implementation can produce real output. Every line in
+README.md and docs/*.md that starts with {"v": is checked too, so the docs
+cannot drift from the schema.
 """
 import json
 import pathlib
@@ -48,5 +50,19 @@ for path in sorted((ROOT / "tests/fixtures").glob("*.ndjson")):
             print(f"FAIL {path.name}:{lineno}: expected to be rejected, but it is valid")
     if failures == before:
         print(f"ok   {path.name}")
+
+for path in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
+    before = failures
+    for lineno, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.startswith('{"v":'):
+            continue
+        errors = errors_for(json.loads(line))
+        if errors:
+            failures += 1
+            e = errors[0]
+            where = "/".join(str(p) for p in e.absolute_path) or "(root)"
+            print(f"FAIL {path.relative_to(ROOT)}:{lineno}: {where}: {e.message}")
+    if failures == before:
+        print(f"ok   {path.relative_to(ROOT)}")
 
 sys.exit(1 if failures else 0)

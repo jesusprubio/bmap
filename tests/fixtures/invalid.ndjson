@@ -2,3 +2,7 @@
 {"v":1,"type":"port","host":"192.0.2.10","port":70000,"proto":"tcp","state":"open"}
 {"v":1,"type":"error","code":"SOMETHING","message":"free text"}
 {"v":1,"type":"summary","open":1}
+{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open"}
+{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"icmp","state":"open","technique":"connect"}
+{"v":1,"type":"wifi_network","bssid":"AA:BB:CC:DD:EE:FF","band":"5","channel":36,"signal_dbm":-50,"security":"wpa2-personal","technique":"wifi-scan"}
+{"v":1,"type":"bt_device","address":"00:1b:66:aa:bb:cc","address_type":"public","kind":"classic","signal_dbm":-65,"technique":"bt-inquiry","pin":"0000"}

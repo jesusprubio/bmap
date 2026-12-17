@@ -1,0 +1,5 @@
+{"v":1,"type":"start","targets":0,"ports":0,"ts":"2026-12-17T10:00:00Z","techniques":["ble-scan","bt-inquiry"],"args":["bt"]}
+{"v":1,"type":"bt_device","address":"c4:7c:8d:6a:01:02","address_type":"public","kind":"le","name":"Flower care","services":["fe95"],"manufacturer":"Xiaomi","signal_dbm":-72,"connectable":true,"technique":"ble-scan"}
+{"v":1,"type":"bt_device","address":"5e:1a:22:33:44:55","address_type":"random-private","kind":"le","appearance":"watch","manufacturer":"Apple","tx_power_dbm":12,"signal_dbm":-60,"connectable":false,"technique":"ble-scan"}
+{"v":1,"type":"bt_device","address":"00:1b:66:aa:bb:cc","address_type":"public","kind":"classic","name":"Conference speaker","class":"audio","signal_dbm":-65,"connectable":true,"technique":"bt-inquiry"}
+{"v":1,"type":"summary","open":0,"closed":0,"filtered":0,"bt_devices":3,"duration_ms":10000,"partial":false,"exit":0}

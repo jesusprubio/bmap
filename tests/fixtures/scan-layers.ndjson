@@ -1,0 +1,9 @@
+{"v":1,"type":"start","targets":256,"ports":6,"ts":"2026-12-17T10:00:00Z","techniques":["arp","syn","udp"],"args":["scan","192.168.1.0/24","--discover","arp","-t","syn,udp","-p","T:22,80,443,5060,U:53,5060"]}
+{"v":1,"type":"host","host":"192.168.1.1","ip":"192.168.1.1","state":"up","mac":"3c:84:6a:12:34:56","vendor":"TP-Link","technique":"arp","reason":"arp-reply"}
+{"v":1,"type":"host","host":"192.168.1.30","ip":"192.168.1.30","state":"up","mac":"00:04:f2:aa:bb:cc","vendor":"Polycom","names":["phone-lobby.local"],"technique":"arp","reason":"arp-reply"}
+{"v":1,"type":"port","host":"192.168.1.1","port":80,"proto":"tcp","state":"open","technique":"syn","reason":"syn-ack","service":{"name":"http","http":{"status":200,"server":"lighttpd","title":"Router login"},"confidence":0.95,"method":"probe"},"rtt_ms":2}
+{"v":1,"type":"port","host":"192.168.1.1","port":22,"proto":"tcp","state":"closed","technique":"syn","reason":"rst","rtt_ms":1}
+{"v":1,"type":"port","host":"192.168.1.1","port":53,"proto":"udp","state":"open","technique":"udp","reason":"udp-response","service":{"name":"dns","product":"dnsmasq","version":"2.90","dns":{"version":"dnsmasq-2.90","recursion":true},"confidence":0.97,"method":"probe"},"rtt_ms":2}
+{"v":1,"type":"port","host":"192.168.1.30","port":5060,"proto":"udp","state":"open","technique":"udp","reason":"udp-response","service":{"name":"sip","product":"Polycom VVX","version":"6.4.3","sip":{"user_agent":"PolycomVVX-VVX_411-UA/6.4.3","allow":["INVITE","ACK","BYE","CANCEL","OPTIONS","INFO","MESSAGE","SUBSCRIBE","NOTIFY","PRACK","UPDATE","REFER"]},"confidence":0.96,"method":"probe"},"rtt_ms":5}
+{"v":1,"type":"port","host":"192.168.1.30","port":443,"proto":"tcp","state":"filtered","technique":"syn","reason":"no-response"}
+{"v":1,"type":"summary","open":3,"closed":1,"filtered":1,"hosts_up":2,"duration_ms":4120,"partial":false,"exit":0}

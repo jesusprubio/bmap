@@ -1,6 +1,8 @@
 # bmap — Design
 
-Goal: the reference port and service scanner for AI agents. Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
+Goal: the reference network mapper for AI agents: IP networks (layer 2 to application), Wi-Fi, and Bluetooth. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
+
+Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
 ## 1. Principles
 
@@ -12,14 +14,20 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 6. **Deterministic and non-interactive.** No prompts and no TTY output. With `--seed`, results come out in a reproducible order.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
-9. **Least privilege.** Connect scan (no root needed, works in Termux). Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
+9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
+10. **Traditional techniques, agent-friendly output.** bmap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
+11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. Wireless mapping is passive by default. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
 
 ## 2. Commands
 
 | Command | What it does |
 |---|---|
 | `bmap scan <targets>` | Port scan plus service detection |
+| `bmap discover <targets>` | Host discovery only (ARP, ICMP, TCP/UDP pings), no port scan |
 | `bmap probe <host:port>` | Detailed fingerprint of a single port |
+| `bmap wifi` | Maps Wi-Fi networks (access points) and, with a monitor-mode adapter, client devices |
+| `bmap bt` | Maps Bluetooth Classic and Bluetooth Low Energy devices |
+| `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
 | `bmap describe` | The CLI contract as JSON |
 | `bmap schema [event]` | JSON Schema for the events |
 | `bmap version` | `{"version":"…","schema":1,"platform":"…"}` |
@@ -27,9 +35,12 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 ### Main `scan` flags
 
 - Targets: IP, CIDR, hostname, or ranges (`10.0.0.1-20`). `-` reads from stdin.
-- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default), `top1000`, `all`.
+- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default), `top1000`, `all`. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`).
+- `--technique` / `-t`: one or more port scan techniques (section 6.3). Default `connect`, plus `udp` when UDP ports are given.
+- `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout <ms>` (default 1500), `--concurrency <n>` (default 256), `--rate <pps>`.
 - `--detect none|banner|full|agents` (default `banner`).
+- `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: projects fields to save tokens.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
 - `--budget <s>`: hard time limit. When it runs out, emit a `summary` with `"partial":true`.
@@ -40,12 +51,17 @@ Goal: the reference port and service scanner for AI agents. Every decision is ch
 | `type` | Fields |
 |---|---|
 | `start` | `targets`, `ports`, `ts`, `args` |
-| `host` | `host`, `ip`, `state` (`up`/`down`/`unknown`) |
-| `port` | `host`, `port`, `proto`, `state` (`open`/`closed`/`filtered`), `service?`, `rtt_ms` |
+| `host` | `host`, `ip`, `state` (`up`/`down`/`unknown`), `mac?`, `vendor?`, `technique`, `reason` |
+| `port` | `host`, `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason`, `service?`, `ai?`, `rtt_ms` |
+| `wifi_network` | `bssid`, `ssid` (or `hidden`), `band`, `channel`, `freq_mhz`, `width_mhz`, `signal_dbm`, `security`, `wps?`, `vendor?`, `standards?`, `technique` |
+| `wifi_client` | `mac`, `random_mac`, `bssid?` (associated AP), `probed_ssids?`, `signal_dbm`, `vendor?`, `technique` |
+| `bt_device` | `address`, `address_type`, `kind` (`classic`/`le`/`dual`), `name?`, `class?`, `appearance?`, `services?`, `manufacturer?`, `tx_power_dbm?`, `signal_dbm`, `connectable`, `technique` |
 | `error` | `code`, `message`, `hint?`, `host?`, `port?` |
 | `summary` | `open`, `closed`, `filtered`, `hosts_up`, `duration_ms`, `partial`, `exit` |
 
-`service`: `name`, `product?`, `version?`, `tls?{version,cn,san,alpn}`, `banner?` (truncated to 256 bytes, escaped), `confidence` (0–1), `method` (`banner`/`probe`/`port-guess`).
+`service`: `name`, `product?`, `version?`, `tls?{version,cn,san,alpn}`, `banner?` (truncated to 256 bytes, escaped), `confidence` (0–1), `method` (`banner`/`probe`/`port-guess`), and per-protocol details (`http?`, `sip?`, `dns?`, `snmp?`, … see section 6.4).
+
+`reason` explains the state in one token, e.g. `syn-ack`, `rst`, `no-response`, `icmp-port-unreachable`, `icmp-admin-prohibited`, `udp-response`, `arp-reply`, `echo-reply`, `connect-ok`, `connect-refused`, `timeout`. The ambiguous states (`open|filtered`, `closed|filtered`) are reported as such instead of guessing.
 
 The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`scripts/validate_fixtures.py`). `bmap schema` prints this same file.
 
@@ -59,6 +75,7 @@ The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.sche
 | 3 | Out of scope or refused for safety |
 | 4 | Budget exhausted (partial results) |
 | 5 | Internal error |
+| 6 | Technique not available (missing privileges or unsupported platform) |
 
 Error codes (`error.code`):
 
@@ -70,18 +87,125 @@ Error codes (`error.code`):
 | `E_SCOPE` | Target out of scope or refused for safety |
 | `E_UNREACHABLE` | Host or network unreachable |
 | `E_BUDGET` | Time budget exhausted |
+| `E_PRIVILEGE` | The technique needs privileges the process does not have (root, `CAP_NET_RAW`, Npcap) |
+| `E_UNSUPPORTED` | The technique is not available on this platform |
 | `E_INTERNAL` | Bug in bmap |
 
-## 5. Service detection
+## 5. Service detection order
 
 1. **Passive banner**: read up to N bytes after connecting (SSH, FTP, SMTP, POP3, IMAP, MySQL, Redis…).
 2. **Active probes**: small built-in table of probes (HTTP `HEAD /`, TLS ClientHello, Redis `PING`, Memcached `version`, …), tried in order of likelihood for the port.
 3. **TLS**: version, CN/SAN, and ALPN. Inside TLS, apply HTTP detection again.
 4. **Fallback**: guess from the well-known port, with low `confidence` and `method:"port-guess"`.
 
-Signatures live in a data file embedded at compile time, readable and easy to extend.
+Section 6.4 lists the protocols and probes.
 
-## 6. AI agent and service discovery (`--detect agents`)
+## 6. Techniques by layer
+
+bmap covers the traditional techniques of the classic scanners, from layer 2 to the application layer. Each one has a stable name (used in `--technique`, `--discover`, and the `technique` field of the output).
+
+The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` on Linux/macOS/Termux with root, Npcap on Windows). `bmap techniques` reports which ones are usable right now.
+
+### 6.1 Host discovery (layers 2 and 3)
+
+| Technique | How it works | Priv. |
+|---|---|---|
+| `arp` | ARP who-has on the local IPv4 segment. The most reliable method on a LAN; also returns MAC and vendor (OUI) | Yes |
+| `ndp` | IPv6 Neighbor Solicitation (the IPv6 equivalent of ARP) | Yes |
+| `arp-cache` | Reads the OS neighbor table (`ip neigh`, `/proc/net/arp`, `GetIpNetTable`). Passive, sends nothing | No |
+| `icmp-echo` | ICMP echo request (ping) | Yes* |
+| `icmp-timestamp` | ICMP timestamp request, often allowed when echo is blocked | Yes |
+| `icmp-netmask` | ICMP address mask request (legacy hosts) | Yes |
+| `tcp-syn:<ports>` | SYN to a few ports; any SYN-ACK or RST means the host is up | Yes |
+| `tcp-ack:<ports>` | ACK to a few ports; an RST means the host is up (gets through stateless filters) | Yes |
+| `tcp-connect:<ports>` | Full `connect()`; success or refusal means the host is up | No |
+| `udp:<ports>` | UDP datagram; a reply or ICMP port unreachable means the host is up | No |
+| `sctp-init:<ports>` | SCTP INIT ping | Yes |
+| `ip-proto` | IP packets with different protocol numbers; any reply means the host is up | Yes |
+
+\* On Linux, `icmp-echo` works without root through unprivileged ICMP sockets when `net.ipv4.ping_group_range` allows it; bmap uses them when available.
+
+### 6.2 Local discovery and multicast (layer 2 and application)
+
+| Technique | What it finds | Priv. |
+|---|---|---|
+| `mdns` | Bonjour/Avahi services (`_services._dns-sd._udp.local`) | No |
+| `ssdp` | UPnP devices (`M-SEARCH`): routers, TVs, printers | No |
+| `llmnr` / `nbns` | Windows names (LLMNR, NetBIOS Name Service) | No |
+| `ws-discovery` | WS-Discovery devices (printers, cameras) | No |
+| `dhcp` | DHCP servers on the segment (DHCPINFORM / DISCOVER without accepting the lease) | Yes |
+
+### 6.3 Port scanning (layer 4)
+
+| Technique | How it works and how to read it | Priv. |
+|---|---|---|
+| `connect` | Full TCP `connect()`. open = connected, closed = refused, filtered = timeout. **Default** | No |
+| `syn` | Half-open: SYN, then RST after the SYN-ACK. Faster and does not complete the connection | Yes |
+| `fin`, `null`, `xmas` | Packets with FIN, no flags, or FIN+PSH+URG (RFC 793). No reply = `open|filtered`, RST = `closed`. Do not work against Windows | Yes |
+| `maimon` | FIN+ACK; some BSD systems drop it when the port is open | Yes |
+| `ack` | Maps firewall rules: RST = `unfiltered`, no reply = `filtered`. Does not tell open from closed | Yes |
+| `window` | Like `ack`, but reads the TCP window of the RST to tell open from closed on some systems | Yes |
+| `idle` | Idle/zombie scan: infers the state through the IP ID of a third host. Requires `--intrusive` and `--zombie <host>` | Yes |
+| `udp` | Empty datagram, or the protocol payload when known (DNS, SNMP, NTP, SIP…). Reply = open, ICMP unreachable = closed, nothing = `open|filtered` | No** |
+| `sctp-init` | SCTP INIT: INIT-ACK = open, ABORT = closed | Yes |
+| `sctp-cookie-echo` | SCTP COOKIE ECHO: no reply = `open|filtered`, ABORT = closed | Yes |
+| `ip-proto` | Which IP protocols (TCP, UDP, ICMP, GRE, ESP…) the host supports | Yes |
+
+\** Without privileges, `udp` still works, but it can only tell "ICMP unreachable" apart on platforms that report it to the socket (Linux `IP_RECVERR`, Windows `WSAECONNRESET`). Elsewhere a missing reply is reported as `open|filtered`.
+
+### 6.4 Application layer (service detection)
+
+After a port is found open, bmap identifies the service with a passive banner, protocol probes, or both. The goal is to identify and fingerprint. Enumerating more of what is there requires `--intrusive`; nothing goes beyond mapping (principle 11).
+
+| Protocol | Default probe | Extra fields | With `--intrusive` |
+|---|---|---|---|
+| HTTP/HTTPS | `GET /` (and `HEAD`), follows no redirects off-target | `http{status,server,title,powered_by,redirect}` | Common paths (`/robots.txt`, `/.well-known/*`, admin panels) |
+| TLS (any port) | ClientHello, reads the certificate | `tls{version,cn,san,alpn,issuer,not_after}` | Supported versions and cipher suites |
+| SIP (UDP/TCP 5060, TLS 5061) | `OPTIONS` | `sip{user_agent,server,allow,methods}` | Extension enumeration (`REGISTER`/`INVITE` with no call), like classic SIP auditing tools |
+| DNS (53) | `version.bind` CHAOS, query for `.` | `dns{version,recursion}` | Zone transfer attempt (`AXFR`) |
+| SNMP (161/udp) | `get sysDescr` with community `public` (v1/v2c), engine ID discovery (v3) | `snmp{version,sys_descr,engine_id}` | — |
+| NTP (123/udp) | `version` mode 3 query | `ntp{stratum,version}` | — |
+| SSH | Banner | `ssh{version,kex,hostkey_types}` | — |
+| SMB/NetBIOS (445/139) | Negotiate | `smb{dialects,signing,os}` | — |
+| RDP (3389) | `X.224` connection request | `rdp{nla,tls}` | — |
+| FTP/SMTP/POP3/IMAP | Banner plus `FEAT`/`EHLO`/`CAPA` | `capabilities` | — |
+| MySQL/PostgreSQL/Redis/MongoDB/Memcached | Handshake or `PING`/`version` | `version`, `auth` | — |
+| MQTT / CoAP / Modbus / BACnet | CONNECT / `GET /.well-known/core` / read device ID / Who-Is | Device info | — |
+| RTSP | `OPTIONS` | `rtsp{server,methods}` | — |
+| AI services | See section 7 | `ai{…}` | — |
+
+Signatures and probes live in a data file embedded at compile time, readable and easy to extend.
+
+### 6.5 Wi-Fi (802.11)
+
+| Technique | What it maps | Needs |
+|---|---|---|
+| `wifi-scan` | Networks seen by the OS scan: SSID, BSSID, band, channel, width, signal, security (Open/WEP/WPA/WPA2/WPA3, Personal/Enterprise), WPS, vendor (OUI), 802.11 standards | OS Wi-Fi API. No root on most systems |
+| `wifi-beacons` | Same as above, plus hidden networks and more detail (information elements), by listening to beacons and probe responses on every channel | Monitor-mode adapter, root |
+| `wifi-clients` | Client devices: MAC (flagged when randomized), associated AP, SSIDs they probe for, signal | Monitor-mode adapter, root |
+
+All Wi-Fi techniques are **passive** (`wifi-scan` uses the OS's normal active scan). No deauthentication, no frame injection, no handshake capture, no cracking.
+
+### 6.6 Bluetooth
+
+| Technique | What it maps | Needs |
+|---|---|---|
+| `ble-scan` | BLE advertisements: address and type (public/random), name, appearance, advertised service UUIDs, manufacturer data (company ID), TX power, signal, connectable | Bluetooth adapter. Passive scanning by default |
+| `bt-inquiry` | Bluetooth Classic devices in discoverable mode: address, name, device class (phone, headset, computer…) | Bluetooth adapter |
+| `ble-gatt` | Lists the GATT services and characteristics of a BLE device (read-only discovery: no pairing, no writes) | Connection to the device. Requires `--intrusive` |
+| `bt-sdp` | Lists the SDP services of a Classic device (no pairing) | Requires `--intrusive` |
+
+### 6.7 Wireless platform support
+
+| | Linux | macOS | Windows | Android (Termux) |
+|---|---|---|---|---|
+| `wifi-scan` | nl80211 (netlink) | CoreWLAN | Native Wifi (WlanAPI) | `termux-wifi-scaninfo` (Termux:API) |
+| `wifi-beacons`, `wifi-clients` | nl80211 + monitor mode | Not supported | Not supported | Not supported (without root and a compatible adapter) |
+| `ble-scan`, `bt-inquiry` | HCI sockets or BlueZ (D-Bus) | CoreBluetooth | WinRT Bluetooth APIs | Not available through Termux:API |
+
+Linux is the reference platform for wireless: everything goes through sockets (netlink and HCI), which fits Blood's `Net` effect best. The other platforms depend on how Blood reaches system APIs (section 12).
+
+## 7. AI agent and service discovery (`--detect agents`)
 
 bmap identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
 
@@ -97,9 +221,7 @@ bmap identifies AI infrastructure on the network: agents, MCP servers, and model
 Added fields in the `port` event:
 
 ```json
-{"v":1,"type":"port","host":"10.0.0.7","port":11434,"state":"open",
- "service":{"name":"ollama","version":"0.5.1","confidence":0.99},
- "ai":{"kind":"model-server","auth":false,"models":["llama3.1:8b"],"risk":"unauthenticated"}}
+{"v":1,"type":"port","host":"10.0.0.7","port":11434,"proto":"tcp","state":"open","technique":"connect","reason":"connect-ok","service":{"name":"ollama","version":"0.5.1","confidence":0.99,"method":"probe"},"ai":{"kind":"model-server","auth":false,"models":["llama3.1:8b"],"risk":"unauthenticated"}}
 ```
 
 - `ai.kind`: `mcp-server`, `a2a-agent`, `model-server`, `agent-ui`, `vector-db`.
@@ -109,29 +231,41 @@ Added fields in the `port` event:
 - Probes are **read-only**: they list, they never call tools or generate tokens.
 - `bmap scan 10.0.0.0/24 --detect agents` scans only the relevant ports (preset `ai`), which makes it fast.
 
-## 7. Architecture (Blood)
+## 8. Architecture (Blood)
 
 ```
 src/
   main.blood        CLI, argument parsing, exit codes
   targets.blood     Target expansion (CIDR, ranges, DNS)        needs { Net }
-  scanner.blood     Concurrent connect scan with timeouts       needs { Net, Clock, Tasks }
-  detect/           Banners, probes, TLS, signatures            needs { Net, Clock }
-  detect/ai.blood   MCP, A2A, model servers, vector DBs         needs { Net, Clock }
+  engine.blood      Scheduler, rate limiting, retries, budget   needs { Clock, Tasks }
+  privs.blood       Detects which techniques are usable         needs { Net }
+  l2/               arp, ndp, arp-cache, dhcp                   needs { Net }
+  l3/               icmp-*, ip-proto                            needs { Net, Clock }
+  l4/               connect, udp, syn/fin/null/xmas/ack/…,
+                    idle, sctp-*                                needs { Net, Clock }
+  local/            mdns, ssdp, llmnr, nbns, ws-discovery       needs { Net, Clock }
+  app/              http, tls, sip, dns, snmp, ntp, ssh, smb,
+                    rdp, mail, db, iot, rtsp, signatures        needs { Net, Clock }
+  app/ai.blood      MCP, A2A, model servers, vector DBs         needs { Net, Clock }
+  wifi/             wifi-scan, wifi-beacons, wifi-clients       needs { Net, Clock }
+  bt/               ble-scan, bt-inquiry, ble-gatt, bt-sdp      needs { Net, Clock }
   output.blood      NDJSON / human / field projection
   schema.blood      JSON Schema and describe
 ```
 
 Blood's effect system makes the capabilities auditable: `output.blood` cannot open sockets, and no module touches the filesystem.
 
-## 8. Safety
+## 9. Safety
 
 - Refuses public ranges larger than `/24` without `--i-have-authorization`.
 - `--scope <file|cidr>`: an allowlist; anything outside it is rejected with `E_SCOPE`.
 - Default rate limit that is conservative, so it does not saturate networks.
+- Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
+- Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.
+- No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
 - `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
-## 9. CI / Releases
+## 10. CI / Releases
 
 GitHub Actions workflows, to be added when the compiler is published:
 
@@ -147,16 +281,23 @@ GitHub Actions workflows, to be added when the compiler is published:
 | windows-x86_64 | `windows-latest` |
 | android-arm64 (Termux) | Cross-compile or native build in Termux (depends on the compiler) |
 
-## 10. Roadmap
+## 11. Roadmap
 
-- **v0.1**: TCP connect scan, NDJSON, banners, `describe`/`schema`, CI on every platform.
-- **v0.2**: Active probes, TLS, `--fields`, `--budget`.
-- **v0.3**: AI agent and service discovery (`--detect agents`).
-- **v0.4**: UDP for common services (DNS, SNMP, NTP), plus IPv6.
+Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
-## 11. Open questions (depend on the compiler)
+- **v0.1**: `connect`, `tcp-connect` discovery, NDJSON, banners, `describe`/`schema`/`techniques`, CI on every platform.
+- **v0.2**: `udp` with protocol payloads, application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
+- **v0.3**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
+- **v0.4**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
+- **v0.5**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
+- **v0.6**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
+
+## 12. Open questions (depend on the compiler)
 
 - Socket API and timeouts in Blood's stdlib.
+- **Raw sockets and packet capture** (main risk): does a zero-`unsafe` stdlib expose `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4 depends on Blood adding it. Unprivileged techniques do not depend on it.
+- **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
+- Unprivileged ICMP sockets and `IP_RECVERR` for UDP scanning without root.
 - Concurrency model (`Tasks`: work stealing? async?).
 - Cross-compilation targets (Android/Termux, Intel macOS, musl).
 - TLS: is there a pure-Blood implementation, or do we parse only the ServerHello and certificate?

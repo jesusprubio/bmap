@@ -1,6 +1,6 @@
 # bmap
 
-**The first port and service scanner built for AI agents.**
+**The first network mapper built for AI agents.** IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `bmap` is to `nmap` what `bfd` is to `fd`.
 
@@ -22,6 +22,8 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
+| Coverage | One tool per layer or medium (nmap, arp-scan, SIP scanners, Wi-Fi and Bluetooth tools) | One tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
+| Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | `--detect agents`: finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
 
 ## Example (target interface)
@@ -29,14 +31,14 @@ bmap turns this around:
 ```console
 $ bmap scan 192.0.2.10 --ports top100
 {"v":1,"type":"start","targets":1,"ports":100,"ts":"2026-12-17T10:00:00Z"}
-{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open","service":{"name":"ssh","product":"OpenSSH","version":"9.6","confidence":0.98},"rtt_ms":12}
-{"v":1,"type":"port","host":"192.0.2.10","port":443,"proto":"tcp","state":"open","service":{"name":"https","tls":{"version":"1.3","cn":"example.org"},"confidence":0.95},"rtt_ms":14}
-{"v":1,"type":"summary","open":2,"closed":97,"filtered":1,"duration_ms":842,"exit":0}
+{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open","service":{"name":"ssh","product":"OpenSSH","version":"9.6","confidence":0.98,"method":"banner"},"technique":"connect","reason":"connect-ok","rtt_ms":12}
+{"v":1,"type":"port","host":"192.0.2.10","port":443,"proto":"tcp","state":"open","service":{"name":"https","tls":{"version":"1.3","cn":"example.org"},"confidence":0.95,"method":"probe"},"technique":"connect","reason":"connect-ok","rtt_ms":14}
+{"v":1,"type":"summary","open":2,"closed":97,"filtered":1,"duration_ms":842,"partial":false,"exit":0}
 ```
 
 ## Platforms (target)
 
-macOS (arm64, x86_64), Linux (x86_64, arm64), Windows (x86_64), and Android/Termux (arm64). Final support depends on the platforms the Blood compiler supports.
+macOS (arm64, x86_64), Linux (x86_64, arm64), Windows (x86_64), and Android/Termux (arm64). Final support depends on the platforms the Blood compiler supports. Techniques that need raw packets or a monitor-mode Wi-Fi adapter need privileges, and some wireless features are Linux-only; `bmap techniques` lists what is available on each machine. See [`docs/DESIGN.md`](docs/DESIGN.md#6-techniques-by-layer).
 
 ## Builds
 
