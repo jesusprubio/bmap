@@ -1,6 +1,6 @@
 # bmap
 
-**The first network mapper built for AI agents.** IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
+**The first network mapper built for (and by) AI agents.** IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `bmap` is to `nmap` what `bfd` is to `fd`.
 
@@ -43,6 +43,10 @@ macOS (arm64, x86_64), Linux (x86_64, arm64), Windows (x86_64), and Android/Term
 ## Builds
 
 GitHub Actions will build binaries for every pull request (downloadable artifacts for testing changes), every `v*` tag, and every release (binaries and `SHA256SUMS` attached).
+
+## Built by agents
+
+bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md), and every change goes through a pull request with CI: the schema, the examples, and (once the compiler ships) builds and tests on every platform.
 
 ## Responsible use
 
