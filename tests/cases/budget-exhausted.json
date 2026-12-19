@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "name": "budget-exhausted",
+  "description": "When --budget runs out, bmap emits E_BUDGET and a partial summary, and exits 4.",
+  "args": [
+    "scan",
+    "192.0.2.0/24",
+    "-p",
+    "all",
+    "--budget",
+    "1s"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 4,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_BUDGET",
+        "message": "time budget of 1s exhausted",
+        "hint": "Raise --budget, or narrow --ports or the targets."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": true,
+        "exit": 4
+      }
+    ],
+    "ordered": false,
+    "ignore": [
+      "ts",
+      "duration_ms",
+      "rtt_ms"
+    ],
+    "only_listed": true
+  }
+}

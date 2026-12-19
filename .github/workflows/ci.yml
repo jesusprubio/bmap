@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   schema:
-    name: Event schema, fixtures and doc examples
+    name: Contract check (fail-closed)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "jsonschema[format]==4.26.0"
-      - run: python scripts/validate_fixtures.py
+      - run: python scripts/check.py
 
   # The build matrix (linux, macos, windows, android/termux) is added when the
   # Blood compiler is published. See docs/DESIGN.md, section "CI / Releases".

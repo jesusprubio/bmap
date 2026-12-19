@@ -1,0 +1,71 @@
+{
+  "v": 1,
+  "name": "connect-open-port",
+  "description": "An open TCP port in the lab is reported as open by the connect technique, with exit 0.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "-p",
+    "T:22",
+    "--discover",
+    "none",
+    "--detect",
+    "none"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "192.0.2.10",
+          "-p",
+          "T:22",
+          "--discover",
+          "none",
+          "--detect",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "192.0.2.10",
+        "port": 22,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ],
+    "ordered": false,
+    "ignore": [
+      "ts",
+      "duration_ms",
+      "rtt_ms"
+    ],
+    "only_listed": true
+  }
+}

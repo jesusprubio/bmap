@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "name": "unsupported-wifi-clients-macos",
+  "description": "A technique the platform does not support fails with E_UNSUPPORTED and exit 6.",
+  "args": [
+    "wifi",
+    "--technique",
+    "wifi-clients"
+  ],
+  "requires": [
+    "macos"
+  ],
+  "expect": {
+    "exit": 6,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_UNSUPPORTED",
+        "message": "technique wifi-clients is not available on macOS",
+        "hint": "Run `bmap techniques` to see what this machine supports. wifi-clients needs Linux and a monitor-mode adapter.",
+        "technique": "wifi-clients"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 6
+      }
+    ],
+    "ordered": false,
+    "ignore": [
+      "ts",
+      "duration_ms",
+      "rtt_ms"
+    ],
+    "only_listed": true
+  }
+}

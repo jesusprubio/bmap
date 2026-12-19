@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:bmap:schema:v1:case",
+  "title": "bmap test case (schema v1)",
+  "description": "A literal test case: the command to run and the exact output expected. No expressions and no test framework: data only.",
+  "type": "object",
+  "required": ["v", "name", "description", "args", "expect"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "name": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Must match the file name without .json." },
+    "description": { "type": "string", "minLength": 10, "description": "What behaviour this case pins down, in one sentence." },
+    "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments after `bmap`." },
+    "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables." },
+    "stdin": { "type": "string", "description": "Text fed to stdin." },
+    "requires": {
+      "type": "array",
+      "items": { "enum": ["unprivileged", "privileged", "lab", "no-network", "linux", "macos", "windows", "termux"] },
+      "description": "Conditions to run the case. A runner that cannot meet them reports the case as skipped, never as passed."
+    },
+    "expect": {
+      "type": "object",
+      "required": ["exit", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "exit": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6] },
+        "events": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Every event bmap must print, each one a complete event valid against event.schema.json."
+        },
+        "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
+        "ignore": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["ts", "duration_ms", "rtt_ms"],
+          "description": "Fields whose values are not compared (they must still be present if listed in the event)."
+        },
+        "only_listed": { "type": "boolean", "default": true, "description": "true if bmap must print no events other than those listed." }
+      }
+    }
+  }
+}

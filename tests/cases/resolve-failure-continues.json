@@ -1,0 +1,58 @@
+{
+  "v": 1,
+  "name": "resolve-failure-continues",
+  "description": "A hostname that does not resolve is reported with E_RESOLVE and the scan still finishes with exit 1.",
+  "args": [
+    "scan",
+    "does-not-exist.invalid",
+    "192.0.2.10",
+    "-p",
+    "T:9",
+    "--discover",
+    "none"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 1,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_RESOLVE",
+        "message": "does-not-exist.invalid: no such host",
+        "hint": "Check the name, or pass --resolver to use another DNS server.",
+        "host": "does-not-exist.invalid"
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "192.0.2.10",
+        "port": 9,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 1,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 1
+      }
+    ],
+    "ordered": false,
+    "ignore": [
+      "ts",
+      "duration_ms",
+      "rtt_ms"
+    ],
+    "only_listed": true
+  }
+}

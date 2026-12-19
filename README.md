@@ -47,7 +47,7 @@ GitHub Actions will build binaries for every pull request (downloadable artifact
 
 ## Built by agents
 
-bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md), and every change goes through a pull request with CI: the schema, the examples, and (once the compiler ships) builds and tests on every platform.
+bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
 
 ## Responsible use
 

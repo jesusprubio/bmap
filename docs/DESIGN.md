@@ -66,7 +66,7 @@ Every decision is checked against one question: *can an agent use it correctly o
 
 `reason` explains the state in one token, e.g. `syn-ack`, `rst`, `no-response`, `icmp-port-unreachable`, `icmp-admin-prohibited`, `udp-response`, `arp-reply`, `echo-reply`, `connect-ok`, `connect-refused`, `timeout`. The ambiguous states (`open|filtered`, `closed|filtered`) are reported as such instead of guessing.
 
-The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`scripts/validate_fixtures.py`). `bmap schema` prints this same file.
+The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`scripts/check.py`, section 10). `bmap schema` prints this same file.
 
 ## 4. Exit codes
 
@@ -257,7 +257,7 @@ All Wi-Fi techniques are **passive** (`wifi-scan` uses the OS's normal active sc
 | `wifi-beacons`, `wifi-clients` | nl80211 + monitor mode | Not supported | Not supported | Not supported (without root and a compatible adapter) |
 | `ble-scan`, `bt-inquiry` | HCI sockets or BlueZ (D-Bus) | CoreBluetooth | WinRT Bluetooth APIs | Not available through Termux:API |
 
-Linux is the reference platform for wireless: everything goes through sockets (netlink and HCI), which fits Blood's `Net` effect best. The other platforms depend on how Blood reaches system APIs (section 12).
+Linux is the reference platform for wireless: everything goes through sockets (netlink and HCI), which fits Blood's `Net` effect best. The other platforms depend on how Blood reaches system APIs (section 13).
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
@@ -320,7 +320,36 @@ Blood's effect system makes the capabilities auditable: `output.blood` cannot op
 - No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
 - `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
-## 10. CI / Releases
+## 10. How changes are accepted (fail-closed)
+
+bmap is built by agents, so a change is accepted by checks, not by trust. The gate **fails closed**: anything it cannot verify, or does not recognise, is a failure.
+
+**Literal test cases.** Behaviour is pinned down by data, not by test code. Each file in `tests/cases/` is one case (schema in `schema/v1/case.schema.json`): the arguments, environment and stdin, and the exact output expected (exit code plus every NDJSON event). There are no expressions, no fixtures generated at run time, and no test framework, so a case can be read and reviewed by a person or an agent in seconds.
+
+```json
+{"v":1,"name":"scope-public-range-refused","description":"A public range larger than /24 is refused before any packet is sent.","args":["scan","8.8.0.0/16"],"requires":["no-network"],"expect":{"exit":3,"events":[{"v":1,"type":"error","code":"E_SCOPE","message":"…","hint":"…"},{"v":1,"type":"summary","open":0,"closed":0,"filtered":0,"duration_ms":0,"partial":false,"exit":3}]}}
+```
+
+- Volatile fields (`ts`, `duration_ms`, `rtt_ms` by default) are listed in `expect.ignore`; everything else is compared exactly.
+- `requires` (`privileged`, `lab`, `linux`, `termux`…) says where a case can run. A runner that cannot meet it reports the case as **skipped, never as passed**.
+
+**The gate** (`scripts/check.py`, run by CI on every pull request) rejects a change when:
+
+1. Any schema, fixture, case, doc example or payload entry is invalid.
+2. A case's expected events are not complete, valid events, or it does not end with exactly one `summary` whose exit code matches.
+3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in the script (`E_INTERNAL` and exit 5: no input should cause them).
+4. A file under `tests/` is not a known kind.
+
+Once the compiler exists, the same gate also requires:
+
+5. Every case passes against the real binary on every platform whose `requires` it meets (the lab runs in CI on Linux).
+6. Every line the binary prints in the cases and the end-to-end lab validates against the schema.
+7. Every flag in `bmap describe` appears in at least one case.
+8. Each module's Blood effects (`needs { … }`) match section 8; a module gaining an effect fails the build until the design is updated.
+
+**Rules for agents** (also in `CLAUDE.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
+
+## 11. CI / Releases
 
 GitHub Actions workflows, to be added when the compiler is published:
 
@@ -336,7 +365,7 @@ GitHub Actions workflows, to be added when the compiler is published:
 | windows-x86_64 | `windows-latest` |
 | android-arm64 (Termux) | Cross-compile or native build in Termux (depends on the compiler) |
 
-## 11. Roadmap
+## 12. Roadmap
 
 Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
@@ -347,7 +376,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 - **v0.5**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
 - **v0.6**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
 
-## 12. Open questions (depend on the compiler)
+## 13. Open questions (depend on the compiler)
 
 - Socket API and timeouts in Blood's stdlib.
 - **Raw sockets and packet capture** (main risk): does a zero-`unsafe` stdlib expose `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4 depends on Blood adding it. Unprivileged techniques do not depend on it.
