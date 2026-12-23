@@ -17,7 +17,7 @@ priv fn special_blocks() -> Vec<str> {
     ]
 }
 
-/// The IPv4 ranges in `items`. Anything else in an allowlist is refused: a rule bmap cannot
+/// The IPv4 ranges in `items`. Anything else in an allowlist is refused: a rule BMap cannot
 /// read must not be ignored.
 pub fn parse_allow(label: str, items: [str], hint: str) -> Allow fails { Refusal } {
     let spans: Vec<Span> = Vec.new()

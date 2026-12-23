@@ -74,7 +74,7 @@ pub fn default_options(args: [str]) -> Options {
     }
 }
 
-/// The commands bmap knows.
+/// The commands BMap knows.
 pub fn commands() -> Vec<str> {
     ["scan", "discover", "probe", "payloads", "techniques", "describe", "schema", "version", "wifi", "bt"]
 }
@@ -192,7 +192,7 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
     o
 }
 
-/// Names for sensible speeds. `normal` is what bmap does anyway.
+/// Names for sensible speeds. `normal` is what BMap does anyway.
 priv fn apply_profile(mut o: Options, name: str) fails { Refusal } {
     if name == "polite" { o.rate = 50; o.concurrency = 10 }
     else if name == "fast" { o.rate = 10000; o.concurrency = MAX_CONCURRENCY; o.timeout_ms = 800 }

@@ -1,6 +1,6 @@
-# bmap — Design
+# BMap — Design
 
-Goal: the reference network mapper for AI agents: IP networks (layer 2 to application), Wi-Fi, and Bluetooth. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
+Goal: the reference network mapper for AI agents: IP networks (layer 2 to application), Wi-Fi, and Bluetooth. BMap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
 
 Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
@@ -14,9 +14,9 @@ Every decision is checked against one question: *can an agent use it correctly o
 6. **Deterministic and non-interactive.** No prompts and no TTY output. With `--seed`, results come out in a reproducible order.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
-9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
-10. **Traditional techniques, agent-friendly output.** bmap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
-11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. Wireless mapping is passive by default. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
+9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise BMap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
+10. **Traditional techniques, agent-friendly output.** BMap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
+11. **Map only.** BMap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. Wireless mapping is passive by default. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
 
 ## 2. Commands
 
@@ -47,7 +47,7 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it the order is fixed, so runs are comparable.
 - `--resolver <address[:port]>`: DNS servers to ask instead of the system resolver. `--ip-version 4|6|4,6` and `--all-ips` choose which addresses of a hostname to scan. `--rdns` adds PTR names to `host` events; it needs `--resolver`, because the standard library has no reverse lookups.
 
-There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and bmap needs no access to the filesystem.
+There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and BMap needs no access to the filesystem.
 - `--detect none|banner|full|agents` (default `banner`).
 - `--payload [<port-spec>=]<payload>`: what to send to UDP ports (and to TCP ports after connecting). Repeatable. See section 6.5.
 - `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
@@ -100,7 +100,7 @@ Error codes (`error.code`):
 | `E_BUDGET` | Time budget exhausted |
 | `E_PRIVILEGE` | The technique needs privileges the process does not have (root, `CAP_NET_RAW`, Npcap) |
 | `E_UNSUPPORTED` | Not available in this version or on this platform |
-| `E_INTERNAL` | A probe could not be sent (for example, out of sockets), or a bug in bmap |
+| `E_INTERNAL` | A probe could not be sent (for example, out of sockets), or a bug in BMap |
 
 ## 5. Service detection order
 
@@ -113,7 +113,7 @@ Section 6.4 lists the protocols and probes.
 
 ## 6. Techniques by layer
 
-bmap covers the traditional techniques of the classic scanners, from layer 2 to the application layer. Each one has a stable name (used in `--technique`, `--discover`, and the `technique` field of the output).
+BMap covers the traditional techniques of the classic scanners, from layer 2 to the application layer. Each one has a stable name (used in `--technique`, `--discover`, and the `technique` field of the output).
 
 The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` on Linux/macOS/Termux with root, Npcap on Windows). `bmap techniques` reports which ones are usable right now.
 
@@ -134,7 +134,7 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `sctp-init:<ports>` | SCTP INIT ping | Yes |
 | `ip-proto` | IP packets with different protocol numbers; any reply means the host is up | Yes |
 
-\* On Linux, `icmp-echo` works without root through unprivileged ICMP sockets when `net.ipv4.ping_group_range` allows it; bmap uses them when available.
+\* On Linux, `icmp-echo` works without root through unprivileged ICMP sockets when `net.ipv4.ping_group_range` allows it; BMap uses them when available.
 
 ### 6.2 Local discovery and multicast (layer 2 and application)
 
@@ -167,11 +167,11 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 How `connect` treats the less obvious answers:
 
 - "Host unreachable" for one port of a host that answers on another is a firewall: the port is `filtered` with `icmp-host-unreachable`. If the host never answers, it is one `E_UNREACHABLE` error for the host.
-- When a machine scans itself, a socket can connect to itself if its own port happens to be the target port. bmap notices it and asks again, so it is not reported as open.
+- When a machine scans itself, a socket can connect to itself if its own port happens to be the target port. BMap notices it and asks again, so it is not reported as open.
 
 ### 6.4 Application layer (service detection)
 
-After a port is found open, bmap identifies the service with a passive banner, protocol probes, or both. The goal is to identify and fingerprint. Enumerating more of what is there requires `--intrusive`; nothing goes beyond mapping (principle 11).
+After a port is found open, BMap identifies the service with a passive banner, protocol probes, or both. The goal is to identify and fingerprint. Enumerating more of what is there requires `--intrusive`; nothing goes beyond mapping (principle 11).
 
 | Protocol | Default probe | Extra fields | With `--intrusive` |
 |---|---|---|---|
@@ -194,7 +194,7 @@ Signatures and probes live in a data file embedded at compile time, readable and
 
 ### 6.5 Custom payloads
 
-UDP services usually ignore an empty datagram, so a UDP scan is only as good as the bytes it sends. bmap lets the caller choose them, so an agent can send whatever fits the service it is looking for.
+UDP services usually ignore an empty datagram, so a UDP scan is only as good as the bytes it sends. BMap lets the caller choose them, so an agent can send whatever fits the service it is looking for.
 
 ```console
 $ bmap scan 10.0.0.5 -p U:5060 --payload builtin:sip-options
@@ -224,7 +224,7 @@ $ bmap scan 10.0.0.0/24 -p U:53,5060,9999 --payload U:9999=text:'HELLO {host}\r\
 
 Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|empty","name":"…","size":N}`, so the agent always knows which probe produced which answer.
 
-**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
+**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; BMap's own library only contains discovery requests.
 
 **Built-in library** (`data/payloads.json`, schema in `schema/v1/payloads.schema.json`): written by us from the public specifications (RFCs and protocol documents), each entry with its reference, under the project's MIT license. CI checks the format, the hex, the placeholders, and the size, and each entry was checked by parsing it with an independent implementation (dnspython, scapy, pysnmp).
 
@@ -241,7 +241,7 @@ Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|e
 | `memcached-version` | udp/11211 | `version` (not `stats`, to keep replies small) |
 | `http-get` | tcp/80, 8000, 8080, 8888 | `GET /` |
 
-**Our own data.** Payloads, signatures, and port lists are written by us from public specifications and our own measurements, so everything ships under the project's MIT license. bmap does not copy, translate, or derive from other scanners' databases.
+**Our own data.** Payloads, signatures, and port lists are written by us from public specifications and our own measurements, so everything ships under the project's MIT license. BMap does not copy, translate, or derive from other scanners' databases.
 
 ### 6.6 Wi-Fi (802.11)
 
@@ -274,7 +274,7 @@ Linux is the reference platform for wireless: everything goes through sockets (n
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
-bmap identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
+BMap identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
 
 | Category | Signals (examples) |
 |---|---|
@@ -326,16 +326,16 @@ Blood's effect system makes the capabilities auditable: `report.blood` cannot op
 ## 9. Safety
 
 - Refuses more than a `/24` of public addresses without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
-- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist bmap cannot read refuses everything.
+- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist BMap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
-- Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
+- Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, BMap only identifies services. No credential guessing or logins, even with `--intrusive`.
 - Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.
-- No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
+- No evasion features (decoys, spoofed sources, fragmentation tricks): BMap is meant for authorized assessments, not for hiding.
 - `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
 ## 10. How changes are accepted (fail-closed)
 
-bmap is built by agents, so a change is accepted by checks, not by trust. The gate **fails closed**: anything it cannot verify, or does not recognise, is a failure.
+BMap is built by agents, so a change is accepted by checks, not by trust. The gate **fails closed**: anything it cannot verify, or does not recognise, is a failure.
 
 **Literal test cases.** Behaviour is pinned down by data, not by test code. Each file in `tests/cases/` is one case (schema in `schema/v1/case.schema.json`): the arguments, environment and stdin, and the exact output expected (exit code plus every NDJSON event). There are no expressions, no fixtures generated at run time, and no test framework, so a case can be read and reviewed by a person or an agent in seconds.
 

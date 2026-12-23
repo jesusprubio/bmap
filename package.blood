@@ -1,4 +1,4 @@
-/// bmap: the first network mapper built for (and by) AI agents.
+/// BMap: the first network mapper built for (and by) AI agents.
 Package {
     name: "bmap"
     version: "0.1.0"

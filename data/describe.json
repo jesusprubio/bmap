@@ -280,7 +280,7 @@
     "E_BUDGET": "Time budget exhausted",
     "E_PRIVILEGE": "The technique needs privileges the process does not have",
     "E_UNSUPPORTED": "Not available in this version or on this platform",
-    "E_INTERNAL": "A probe could not be sent, or a bug in bmap"
+    "E_INTERNAL": "A probe could not be sent, or a bug in BMap"
   },
   "techniques": [
     {

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:bmap:schema:v1:event",
-  "title": "bmap event (schema v1)",
-  "description": "One line of bmap NDJSON output. Every event has a schema version `v` and a `type`.",
+  "title": "BMap event (schema v1)",
+  "description": "One line of BMap NDJSON output. Every event has a schema version `v` and a `type`.",
   "type": "object",
   "required": [
     "v",
@@ -106,7 +106,7 @@
         "multicast-reply",
         "app-response"
       ],
-      "description": "Why bmap concluded the state, in one token."
+      "description": "Why BMap concluded the state, in one token."
     },
     "signal_dbm": {
       "type": "integer",
@@ -280,7 +280,7 @@
             "source",
             "size"
           ],
-          "description": "What bmap sent to the port (UDP datagram, or bytes after a TCP connect).",
+          "description": "What BMap sent to the port (UDP datagram, or bytes after a TCP connect).",
           "properties": {
             "source": {
               "enum": [

@@ -1,7 +1,7 @@
 {
   "v": 1,
   "name": "scope-env-invalid-refuses",
-  "description": "A BMAP_SCOPE that bmap cannot read refuses everything.",
+  "description": "A BMAP_SCOPE that BMap cannot read refuses everything.",
   "args": [
     "scan",
     "10.0.0.5"

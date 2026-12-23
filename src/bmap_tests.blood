@@ -165,7 +165,7 @@ test "a shuffled order visits every probe once" {
     }
     assert Order.new(100, 0).at(42) == 42
     assert Order.new(100, 7).at(3) == Order.new(100, 7).at(3)
-    // The largest scan bmap accepts does not overflow.
+    // The largest scan BMap accepts does not overflow.
     let big: u64 = 16777216 * 65535
     assert Order.new(big, MAX_SEED).at(big - 1) < big
 }

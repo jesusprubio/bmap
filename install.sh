@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs bmap on Linux, macOS and Termux, without root.
+# Installs BMap on Linux, macOS and Termux, without root.
 #
 #   sh install.sh                 latest release
 #   sh install.sh --version 0.1.0
@@ -67,7 +67,7 @@ if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$archive"); 
 tar -xzf "$tmp/$archive" -C "$tmp" bmap
 "$tmp/bmap" version >/dev/null || die "the binary does not run on this machine: nothing was installed"
 mkdir -p "$dir"
-# A rename, so that a running bmap is never half replaced.
+# A rename, so that a running BMap is never half replaced.
 cp "$tmp/bmap" "$dir/.bmap.new"
 chmod 755 "$dir/.bmap.new"
 mv "$dir/.bmap.new" "$dir/bmap"

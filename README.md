@@ -1,10 +1,10 @@
-# bmap
+# BMap
 
 **The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.1.0 in development, not released yet.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.1.0 in development, not released yet.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is BMap.
 
 ## Try it
 
@@ -33,9 +33,9 @@ $ bmap describe                             # the whole CLI as JSON
 
 Classic scanners are built for humans. Their output is meant to be read by a person, they show progress bars, and their flags have grown over decades. An agent has to parse that text, guess what failed, and spend a lot of tokens doing it.
 
-bmap turns this around:
+BMap turns this around:
 
-| | Classic scanners | bmap |
+| | Classic scanners | BMap |
 |---|---|---|
 | Output | Text for humans | NDJSON by default: one JSON event per line, with a versioned schema |
 | Errors | Free text on stderr | Typed errors (`code`, `message`, `hint`) and stable exit codes |
@@ -63,8 +63,8 @@ Nothing in v0.1.0 needs root. `bmap techniques` lists what each version can do.
 
 ## Built by agents
 
-bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
+BMap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
 
 ## Responsible use
 
-Only scan systems you own or are authorized to test. bmap refuses public ranges larger than `/24` unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.
+Only scan systems you own or are authorized to test. BMap refuses public ranges larger than `/24` unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.
