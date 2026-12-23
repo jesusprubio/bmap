@@ -46,7 +46,7 @@ priv fn is_hostname(s: str) -> bool {
 }
 
 /// The names of interfaces are at most 15 bytes long.
-priv fn is_zone(s: str) -> bool {
+pub fn is_zone(s: str) -> bool {
     for i in 0..s.len() { if s.byte(i) <= 32 || s.byte(i) >= 127 || s.byte(i) == '%' { return false } }
     s.len() > 0 && s.len() <= 15
 }

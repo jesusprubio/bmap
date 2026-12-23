@@ -14,7 +14,8 @@ warning. It checks:
 4. Coverage: every error code and exit code in the schema is pinned down by
    at least one case (except the ones listed in UNTESTABLE).
 5. README.md and docs/*.md: every line that starts with {"v": is a valid
-   event (or a valid case), so the docs cannot drift from the schemas.
+   event (or a valid case), so the docs cannot drift from the schemas. The status in
+   README.md names the version of package.blood.
 6. data/payloads.json: schema, unique names, one payload per UDP port, valid hex, known placeholders,
    and the 1400-byte limit after expanding placeholders.
 7. No unknown files under tests/.
@@ -172,6 +173,13 @@ for path in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
                 fail(f"{rel(path)}:{lineno}", describe(e))
     if failures == before:
         ok(rel(path))
+
+before = failures
+status = re.findall(r"^> \*\*Status: v(\S+)\.\*\*", (ROOT / "README.md").read_text(), re.M)
+if status != [embed.document()["version"]]:
+    fail("README.md", f"the status must name version {embed.document()['version']} of package.blood once, found {status}")
+if failures == before:
+    ok("README.md status")
 
 # 6. Payload library ------------------------------------------------------
 before = failures

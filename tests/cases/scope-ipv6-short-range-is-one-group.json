@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "name": "scope-ipv6-short-range-is-one-group",
+  "description": "--scope refuses a short IPv6 range that ends in two groups, so it never allows more than it says.",
+  "args": [
+    "scan",
+    "2001:db8::1",
+    "--scope",
+    "2001:db8::1-1:2"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "--scope is not valid: 2001:db8::1-1:2",
+        "hint": "Use a comma-separated list of IP addresses, CIDRs or ranges."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}
