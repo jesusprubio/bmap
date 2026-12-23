@@ -4,7 +4,7 @@
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.2.2.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.3.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
 ## Install
 
