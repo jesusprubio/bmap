@@ -309,6 +309,69 @@ pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, 
     }
 }
 
+/// Pings one IPv4 host, again after a timeout up to `--retries` times. `Filtered` means silence.
+pub fn ping(c: Control, ip: str) -> Outcome needs { IcmpSocket, std.sys.Net, std.sys.Clock } {
+    let addr = try { std.sys.SocketAddr.parse_ip(ip, 0)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
+    let tries: u64 = 0
+    let starved: u64 = 0
+    loop {
+        c.pace()
+        let ms = c.allowed_ms(c.timeout_ms)
+        if ms == 0 { return Outcome.Stopped }
+        let t0 = std.sys.Clock.now()
+        let opened = try open_echo()
+        let code: i32 = match opened {
+            .Err(e) => e.code,
+            .Ok(fd) => {
+                let r = try ask_echo(c, fd, addr, parse_v4(ip) ?? 0, t0 + ms * NS_PER_MS)
+                std.sys.Net.close_quiet(move fd)
+                match r {
+                    .Ok(true) => { return Outcome.Open { ms: (std.sys.Clock.now() - t0) / NS_PER_MS, service: .None } },
+                    .Ok(false) => {
+                        if c.stopped() { return Outcome.Stopped }
+                        if ms < c.timeout_ms { c.halt(STOP_BUDGET); return Outcome.Stopped }
+                        tries += 1
+                        if tries > c.retries { return Outcome.Filtered }
+                        continue
+                    },
+                    .Err(e) => os_code(e),
+                }
+            },
+        }
+        if is_unreachable(code) { return Outcome.Unreachable { code } }
+        if is_shortage(code) && starved < 100 {
+            starved += 1
+            std.sys.Clock.sleep(std.time.millis(20))
+            continue
+        }
+        return Outcome.Failed { what: "ping failed with system error $code" }
+    }
+}
+
+/// Sends one echo request and waits for its answer until `end`.
+priv fn ask_echo(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, host: u64, end: u64) -> bool needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    let token = scramble(std.sys.Clock.now() ^ scramble(host))
+    let _ = std.sys.Net.send_to(fd, addr, echo_request(token))?
+    let pause: u64 = 1
+    while !c.stopped() {
+        let raw = std.bytes.Bytes.new()
+        let got = try std.sys.Net.recv_from(fd, mut raw, 65535)
+        match got {
+            // Other packets may come first; the answer must come from the host that was asked.
+            .Ok(info) => {
+                if info.addr.ip() == addr.ip() && is_echo_reply(raw, token) { return true }
+                if std.sys.Clock.now() < end { continue }
+            },
+            .Err(e) => { if !(e.kind is .WouldBlock) { fail e } },
+        }
+        if std.sys.Clock.now() >= end { break }
+        std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
+        if pause < 20 { pause *= 2 }
+    }
+    false
+}
+
 pub fn unreachable_text(code: i32) -> str {
     if code == std.os.ENETUNREACH { "network is unreachable" }
     else if code == std.os.EACCES { "not allowed by this machine" }

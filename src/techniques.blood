@@ -40,22 +40,46 @@ pub fn check_scan_techniques(names: [str], ports: PortSet) fails { Refusal } {
     if !tcp && ports.tcp.len() > 0 { fail usage("TCP ports need technique connect", example) }
 }
 
-/// The ports `--discover` connects to; empty when discovery is off (`none`).
-pub fn discovery_ports(spec: str) -> Vec<u16> fails { Refusal } {
-    if spec == "none" { return Vec.new() }
+/// How to find out which hosts are up.
+pub enum Discovery {
+    /// Every host counts as up.
+    Off,
+    /// TCP connections to these ports.
+    Connect { ports: Vec<u16> },
+    /// ICMP echo requests, over IPv4.
+    Echo,
+}
+
+/// Probes for each host.
+pub fn Discovery.len(d: Discovery) -> u64 {
+    match d { .Off => 0, .Connect { ports } => ports.len(), .Echo => 1 }
+}
+
+/// The technique as the events name it.
+pub fn Discovery.label(d: Discovery) -> str {
+    match d { .Off => "none", .Connect { ports } => discovery_label(ports), .Echo => "icmp-echo" }
+}
+
+/// What `--discover` asks for.
+pub fn parse_discovery(spec: str) -> Discovery fails { Refusal } {
+    if spec == "none" { return Discovery.Off }
     let colon = try { spec.find(":")? } catch { NotFound { .. } => spec.len() }
     let name = spec[0..colon].clone()
     if !discovery_techniques().contains(name) { fail usage("unknown discovery technique $name", TECHNIQUES_HINT) }
+    if name == "icmp-echo" {
+        if colon < spec.len() { fail usage("--discover icmp-echo takes no ports", "Example: --discover icmp-echo") }
+        return Discovery.Echo
+    }
     if name != "tcp-connect" { fail unsupported(name, "discovery technique $name is not available in this version", TECHNIQUES_HINT) }
     if colon + 1 >= spec.len() { fail usage("--discover tcp-connect needs ports", "Example: --discover tcp-connect:80,443") }
     let ports = parse_ports(spec[colon + 1..spec.len()], "")?
     if ports.udp.len() > 0 { fail usage("--discover tcp-connect takes TCP ports, not U: ones", "Example: --discover tcp-connect:80,443. To scan UDP ports, use -p U:53.") }
-    ports.tcp
+    Discovery.Connect { ports: ports.tcp }
 }
 
-/// The discovery technique as the events name it: its ports in order, with runs of three or
+/// `tcp-connect` as the events name it: its ports in order, with runs of three or
 /// more as a range. It does not depend on how `--discover` was written.
-pub fn discovery_label(ports: [u16]) -> str {
+priv fn discovery_label(ports: [u16]) -> str {
     let out = "tcp-connect:"
     let i: u64 = 0
     while i < ports.len() {

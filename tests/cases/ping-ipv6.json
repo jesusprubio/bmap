@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "name": "ping-ipv6",
+  "description": "Pings are only for IPv4 in this version, and an IPv6 target is refused, not skipped.",
+  "args": [
+    "discover",
+    "127.0.0.1",
+    "::1",
+    "--discover",
+    "icmp-echo"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 6,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_UNSUPPORTED",
+        "message": "icmp-echo is not available for IPv6 in this version: ::1",
+        "hint": "Use --discover tcp-connect:80,443, or --ip-version 4 for names.",
+        "technique": "icmp-echo"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 6
+      }
+    ]
+  }
+}

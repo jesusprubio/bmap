@@ -169,6 +169,12 @@ pub fn Hosts.add_one(mut h: Hosts, name: str, ip: str) {
 }
 
 /// The most bytes that `{host}` and the local address take in a payload, for any host.
+/// The first IPv6 address, if there is any.
+pub fn Hosts.first_v6(h: Hosts) -> Option<str> {
+    for s in h.sets { if s.ip.contains(":") { return .Some(s.ip.clone()) } }
+    .None
+}
+
 pub fn Hosts.widest(h: Hosts) -> (u64, u64) {
     let host: u64 = 0
     let local: u64 = 15

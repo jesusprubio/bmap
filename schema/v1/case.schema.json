@@ -37,6 +37,7 @@
         "else": { "properties": { "reply": false, "only_hex": false, "only_prefix": false, "ignore_first": false, "receives": false } }
       }
     },
+    "run_as": { "type": "integer", "minimum": 1, "description": "Run bmap with this user and group number, and no other group. Needs a runner that is root: list `privileged` in `requires`." },
     "sigterm_after_ms": { "type": "integer", "minimum": 1, "description": "Send SIGTERM to bmap this long after starting it." },
     "requires": {
       "type": "array",

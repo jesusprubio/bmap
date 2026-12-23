@@ -5,7 +5,7 @@
     {
       "name": "scan",
       "args": "<target>...",
-      "description": "Finds hosts that are up, scans their TCP and UDP ports and reads TCP service banners. Hosts are found over TCP: use --discover none for hosts that may only answer over UDP.",
+      "description": "Finds hosts that are up, scans their TCP and UDP ports and reads TCP service banners. Hosts are found over TCP, or by ping with --discover icmp-echo: use --discover none for hosts that may only answer over UDP.",
       "example": "bmap scan 192.168.1.0/24 -p 22,80,443",
       "available": true
     },
@@ -104,7 +104,7 @@
       "name": "--discover",
       "value": "technique",
       "default": "tcp-connect:80,443",
-      "description": "Host discovery: tcp-connect:<ports>, with TCP ports only, or none to treat every host as up.",
+      "description": "Host discovery: tcp-connect:<ports>, with TCP ports only; icmp-echo (ping), over IPv4; or none to treat every host as up.",
       "available": true
     },
     {
@@ -420,10 +420,10 @@
     {
       "name": "icmp-echo",
       "kind": "discovery",
-      "privileged": true,
-      "available": false,
-      "since": "0.4.0",
-      "description": "ICMP echo request."
+      "privileged": false,
+      "available": true,
+      "since": "0.2.2",
+      "description": "ICMP echo request (ping), over IPv4. No root on macOS; on Linux, the group must be in net.ipv4.ping_group_range, or run as root."
     },
     {
       "name": "icmp-timestamp",

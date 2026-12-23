@@ -187,8 +187,30 @@ priv fn unresolved(host: str, why: str) -> Refusal {
     }
 }
 
+/// Refuses pings that cannot work before anything is sent.
+priv fn check_echo(hosts: Hosts) needs { IcmpSocket, std.sys.Net } fails { Refusal } {
+    if hosts.first_v6() is .Some(ip) {
+        fail unsupported("icmp-echo", "icmp-echo is not available for IPv6 in this version: $ip", "Use --discover tcp-connect:80,443, or --ip-version 4 for names.")
+    }
+    let opened = try open_echo()
+    match opened {
+        .Ok(fd) => std.sys.Net.close_quiet(move fd),
+        .Err(e) => {
+            if is_denied(e.code) {
+                fail Refusal {
+                    code: "E_PRIVILEGE",
+                    message: "this system does not let this user send ICMP echo requests",
+                    hint: "Run as root, add the user's group to net.ipv4.ping_group_range, or use --discover tcp-connect:80,443.",
+                    technique: "icmp-echo",
+                }
+            }
+            fail Refusal { code: "E_INTERNAL", message: "opening an ICMP socket failed with system error ${e.code}", hint: "Use --discover tcp-connect:80,443, and report it as a bug.", technique: "icmp-echo" }
+        },
+    }
+}
+
 /// `scan` and `discover`.
-priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn scan_command(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     let started = std.sys.Clock.now()
     let ports = parse_ports(o.ports, o.exclude_ports)?
     check_scan_techniques(o.techniques, ports)?
@@ -199,12 +221,13 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     let widths = port_widths(choices.len(), payloads, ports.udp)
     check_sizes(choices, widths, o.ports, 1, 1)?
     if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
-    let discovery = discovery_ports(o.discover)?
+    let discovery = parse_discovery(o.discover)?
     if o.command == "discover" && discovery.len() == 0 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
     if o.rdns && o.resolvers.len() == 0 { fail usage("--rdns needs --resolver", "Name the DNS server to ask, for example --rdns --resolver 192.168.1.1") }
     if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
     let c = Control.new(o, started)
     let p = prepare(o, c)?
+    if discovery is .Echo { check_echo(p.hosts)? }
     let (host_size, local_size) = p.hosts.widest()
     check_sizes(choices, widths, o.ports, host_size, local_size)?
     let interrupted = "cannot watch for signals"
@@ -215,7 +238,7 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     e.put_u64("ports", if o.command == "discover" { 0 } else { ports.tcp.len() + ports.udp.len() })
     e.put_str("ts", std.time.format_rfc3339(std.sys.Clock.wall()))
     let used: Vec<str> = Vec.new()
-    if discovery.len() > 0 { used.push(discovery_label(discovery)) }
+    if discovery.len() > 0 { used.push(discovery.label()) }
     if o.command != "discover" && ports.tcp.len() > 0 { used.push("connect") }
     if o.command != "discover" && ports.udp.len() > 0 { used.push("udp") }
     e.put_raw("techniques", json_str_list(used))
@@ -228,7 +251,7 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     code
 }
 
-priv fn run(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn run(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     if o.command == "scan" || o.command == "discover" { return scan_command(o, r)? }
     if o.command == "wifi" || o.command == "bt" || o.command == "probe" {
         fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
@@ -238,7 +261,7 @@ priv fn run(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Signals } {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, IcmpSocket } {
         let args = std.os.args()
         // Options that shape the output are known even when the rest of the line is wrong.
         let r = Reporter { human: args.contains("--human"), fields: Vec.new() }

@@ -15,9 +15,11 @@ import os
 import pathlib
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -187,7 +189,8 @@ def run(binary, case):
             listeners.append(UdpListener(spec) if spec.get("proto") == "udp" else Listener(spec))
         env = {k: v for k, v in os.environ.items() if k != "BMAP_SCOPE"} | case.get("env", {})
         started = time.monotonic()
-        with subprocess.Popen([binary, *case["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
+        who = {"user": case["run_as"], "group": case["run_as"], "extra_groups": []} if "run_as" in case else {}
+        with subprocess.Popen([binary, *case["args"]], **who, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
             timer = threading.Timer(case.get("sigterm_after_ms", 0) / 1000, process.terminate)
             if "sigterm_after_ms" in case:
                 timer.start()
@@ -215,7 +218,14 @@ def run(binary, case):
 
 
 def main(binary):
-    binary = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as folder:
+        # A copy that every user can run, for the cases with `run_as`.
+        os.chmod(folder, 0o755)
+        return run_all(shutil.copy(binary, pathlib.Path(folder) / "bmap"))
+
+
+def run_all(binary):
+    binary = str(binary)
     version = json.loads(subprocess.run([binary, "version"], capture_output=True, check=True).stdout)["version"]
     have, failed, count = conditions(), 0, collections.Counter()
     for path in sorted((ROOT / "tests/cases").glob("*.json")):
