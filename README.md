@@ -6,9 +6,25 @@ Written in [Blood](https://blood-lang.org): a safe systems language with zero `u
 
 > **Status: v0.2.0.** What works today: TCP connect scans, UDP scans with payloads, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
-## Try it
+## Install
 
-`sh install.sh` installs the latest release: it checks the checksum and needs no root. For Android, see [Try it in Termux](#try-it-in-termux). The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+One line for Linux (x86_64 and arm64), macOS (arm64) and Android with Termux (arm64). It picks the binary for your platform, checks its checksum and needs no root:
+
+```sh
+gh release download --repo jesusprubio/bmap --pattern install.sh --output - | sh
+```
+
+While this repository is private, it needs the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) with an account that can see it. Once it is public, this will be enough:
+
+```sh
+curl -fsSL https://github.com/jesusprubio/bmap/releases/latest/download/install.sh | sh
+```
+
+It installs in `~/.local/bin`, or in `$PREFIX/bin` in Termux; set `BMAP_INSTALL_DIR` before `sh` to change it. For another version, end the line with `sh -s -- --version 0.2.0`. Run it again to update.
+
+The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+
+## Try it
 
 ```console
 $ bmap scan 192.0.2.10 --ports 22,80 --only all
@@ -33,13 +49,12 @@ $ bmap describe                             # the whole CLI as JSON
 
 ### Try it in Termux
 
-It needs a 64-bit ARM phone and [Termux](https://termux.dev), without root. While this repository is private, the download needs the GitHub CLI, signed in with an account that can see it:
+It needs a 64-bit ARM phone and [Termux](https://termux.dev), without root. Sign in once, and install:
 
 ```sh
 pkg install gh
 gh auth login
-gh release download --repo jesusprubio/bmap --pattern install.sh --clobber
-sh install.sh
+gh release download --repo jesusprubio/bmap --pattern install.sh --output - | sh
 ```
 
 Then check it. The first two need no network; for the others, join a Wi-Fi network of yours and write its addresses:

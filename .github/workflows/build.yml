@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir from && cp bmap-*.tar.gz from/
           (cd from && shasum -a 256 bmap-*.tar.gz > SHA256SUMS)
-          BMAP_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh --from from
+          BMAP_INSTALL_DIR="$RUNNER_TEMP/bin" sh -s -- --from from < install.sh
           "$RUNNER_TEMP/bin/bmap" version
       - uses: actions/upload-artifact@v4
         with:
