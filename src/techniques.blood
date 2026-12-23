@@ -46,7 +46,7 @@ pub fn discovery_ports(spec: str) -> Vec<u16> fails { Refusal } {
     let colon = try { spec.find(":")? } catch { NotFound { .. } => spec.len() }
     let name = spec[0..colon].clone()
     if !discovery_techniques().contains(name) { fail usage("unknown discovery technique $name", TECHNIQUES_HINT) }
-    if name != "tcp-connect" { fail unsupported(name, "technique $name is not available in this version", TECHNIQUES_HINT) }
+    if name != "tcp-connect" { fail unsupported(name, "discovery technique $name is not available in this version", TECHNIQUES_HINT) }
     if colon + 1 >= spec.len() { fail usage("--discover tcp-connect needs ports", "Example: --discover tcp-connect:80,443") }
     let ports = parse_ports(spec[colon + 1..spec.len()], "")?
     if ports.udp.len() > 0 { fail usage("--discover tcp-connect takes TCP ports, not U: ones", "Example: --discover tcp-connect:80,443. To scan UDP ports, use -p U:53.") }

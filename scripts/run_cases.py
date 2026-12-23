@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -128,12 +129,25 @@ def judge(case, code, stdout):
     if code != expect["exit"]:
         problems.append(f"exit code {code}, expected {expect['exit']}")
     if "text" in expect:
-        if stdout != expect["text"]:
+        def text(printed):
+            for name in expect.get("ignore", []):
+                printed = re.sub(rf"\b{re.escape(name)}=\S+", f"{name}=*", printed)
+            return printed
+        if text(stdout) != text(expect["text"]):
             problems.append(f"printed {stdout!r}, expected {expect['text']!r}")
         return problems
-    if "json_file" in expect:
-        want, got = json.loads((ROOT / expect["json_file"]).read_text()), json.loads(stdout)
-        problems += [f"member {k!r} differs from {expect['json_file']}" for k in want if got.get(k) != want[k]]
+    if "json_file" in expect or "json" in expect:
+        got = json.loads(stdout)
+        if "json" in expect:
+            want, ignore = expect["json"], expect.get("ignore", [])
+            if masked(got, ignore) != masked(want, ignore):
+                problems.append(f"printed {got}, expected {want}")
+        else:
+            want = json.loads((ROOT / expect["json_file"]).read_text())
+            problems += [f"member {k!r} differs from {expect['json_file']}" for k in want if got.get(k) != want[k]]
+        if "schema_file" in expect:
+            schema = Draft202012Validator(json.loads((ROOT / expect["schema_file"]).read_text()))
+            problems += [f"not valid against {expect['schema_file']}: {e.message}" for e in schema.iter_errors(got)]
         return problems
     events = []
     for line in stdout.splitlines():

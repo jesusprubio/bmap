@@ -11,7 +11,7 @@ pub fn document(o: Options) -> str fails { Refusal } {
         fail usage("${o.command} got an unexpected argument ${o.operands[o.operands.len() - 1]}", DESCRIBE_HINT)
     }
     let text = if o.command == "version" {
-        "{\"v\":1,\"version\":${json_str(VERSION)},\"schema\":1,\"platform\":${json_str(platform())}}"
+        "{\"v\":1,\"version\":${json_str(VERSION)},\"commit\":${json_str(COMMIT)},\"schema\":1,\"platform\":${json_str(platform())}}"
     } else if o.command == "techniques" {
         "{\"v\":1,\"platform\":${json_str(platform())},\"techniques\":$TECHNIQUES_JSON}"
     } else if o.command == "schema" {

@@ -18,7 +18,8 @@ warning. It checks:
 6. data/payloads.json: schema, unique names, one payload per UDP port, valid hex, known placeholders,
    and the 1400-byte limit after expanding placeholders.
 7. No unknown files under tests/.
-8. src/generated.blood is up to date, and data/describe.json lists exactly
+8. src/generated.blood is up to date, what `bmap describe` prints is valid against its schema
+   (every flag has a description), and data/describe.json lists exactly
    the flags, commands, exit codes and error codes that the code and the
    schema have. Every flag is used by at least one case.
 
@@ -31,6 +32,8 @@ import subprocess
 import sys
 
 from jsonschema import Draft202012Validator, FormatChecker
+
+import embed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / "schema/v1"
@@ -68,6 +71,7 @@ def load_schema(name):
 EVENT = load_schema("event.schema.json")
 CASE = load_schema("case.schema.json")
 PAYLOADS = load_schema("payloads.schema.json")
+DESCRIBE = load_schema("describe.schema.json")
 event_validator = Draft202012Validator(EVENT, format_checker=FormatChecker())
 TYPES = set(EVENT["properties"]["type"]["enum"])
 ERROR_CODES = set(EVENT["$defs"]["error"]["properties"]["code"]["enum"])
@@ -229,7 +233,9 @@ if failures == before:
 before = failures
 if subprocess.run([sys.executable, str(ROOT / "scripts/embed.py"), "--check"]).returncode:
     fail("src/generated.blood", "out of date")
-contract = json.loads((ROOT / "data/describe.json").read_text())
+contract = embed.document()
+for e in Draft202012Validator(DESCRIBE).iter_errors(contract):
+    fail("data/describe.json", describe(e))
 cli = (ROOT / "src/cli.blood").read_text()
 
 

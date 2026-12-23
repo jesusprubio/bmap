@@ -29,9 +29,9 @@ Every decision is checked against one question: *can an agent use it correctly o
 | `bmap bt` | Maps Bluetooth Classic and Bluetooth Low Energy devices |
 | `bmap payloads [name]` | Built-in payload library as JSON: name, protocol, ports, bytes, description, and the specification it was written from |
 | `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
-| `bmap describe` | The CLI contract as JSON |
-| `bmap schema [event]` | JSON Schema for the events |
-| `bmap version` | `{"version":"…","schema":1,"platform":"…"}` |
+| `bmap describe` | The CLI contract as JSON (its schema: `schema/v1/describe.schema.json`) |
+| `bmap schema [event]` | JSON Schema for the events: the content of `schema/v1/event.schema.json`, in one line to save tokens |
+| `bmap version` | `{"version":"…","commit":"…","schema":1,"platform":"…"}`. `commit` is `unknown` in builds made outside CI |
 
 ### Main `scan` flags
 
@@ -55,7 +55,7 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 - `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
 - `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). It counts from the start, so it covers name lookups and banners too. When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. One exception: the system resolver cannot be interrupted, so a lookup in progress ends first; with `--resolver` the limit is exact. SIGINT and SIGTERM also end with a partial summary.
-- `--human`: text for people, with the same information.
+- `--human`: text for people, with the same information: one line per event, printed as soon as it is known. Lines are not grouped by host, because that would hold results back; each one names its host.
 
 ## 3. Events (schema v1)
 
@@ -363,7 +363,7 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 {"v":1,"name":"scope-public-range-refused","description":"A public range larger than /24 is refused before any packet is sent.","args":["scan","8.8.0.0/16"],"requires":["no-network"],"expect":{"exit":3,"events":[{"v":1,"type":"error","code":"E_SCOPE","message":"…","hint":"…"},{"v":1,"type":"summary","open":0,"closed":0,"filtered":0,"duration_ms":0,"partial":false,"exit":3}]}}
 ```
 
-- Volatile fields (`ts`, `duration_ms`, `rtt_ms` by default) are listed in `expect.ignore`; everything else is compared exactly.
+- Volatile fields (`ts`, `duration_ms`, `rtt_ms` by default) are listed in `expect.ignore`; everything else is compared exactly. Cases with `text` (for `--human`) or `json` (for commands that print one document) ignore only what they list.
 - `requires` (`privileged`, `lab`, `linux`, `termux`…) says where a case can run. A runner that cannot meet it reports the case as **skipped, never as passed**.
 
 **The gate** (`scripts/check.py`, run by CI on every pull request) rejects a change when:
@@ -373,7 +373,7 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in the script (`E_INTERNAL` and exit 5: no input should cause them).
 4. A file under `tests/` is not a known kind.
 
-5. `data/describe.json`, the parser and the schema do not list the same flags, commands, exit codes and error codes, or a flag appears in no case.
+5. `data/describe.json`, the parser and the schema do not list the same flags, commands, exit codes and error codes, `describe` is not valid against its schema (a flag without a description is not), or a flag appears in no case.
 6. `src/generated.blood` is not what the contract files produce.
 
 **The runner** (`scripts/run_cases.py`) runs every case against the real binary on every platform, and validates each printed line against the schema. `scripts/lab.sh` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
