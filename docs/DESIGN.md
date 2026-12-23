@@ -1,6 +1,6 @@
 # bmap — Design
 
-Goal: the reference network mapper for AI agents: IP networks (layer 2 to application), Wi-Fi, and Bluetooth. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
+Goal: the reference network mapper for AI agents: IP networks, from ARP to the application layer. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
 
 Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
@@ -16,7 +16,7 @@ Every decision is checked against one question: *can an agent use it correctly o
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
 9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
 10. **Traditional techniques, agent-friendly output.** bmap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
-11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. Wireless mapping is passive by default. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
+11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
 
 ## 2. Commands
 
@@ -25,8 +25,6 @@ Every decision is checked against one question: *can an agent use it correctly o
 | `bmap scan <targets>` | Port scan plus service detection |
 | `bmap discover <targets>` | Host discovery only (ARP, ICMP, TCP/UDP pings), no port scan |
 | `bmap probe <host:port>` | Detailed fingerprint of a single port |
-| `bmap wifi` | Maps Wi-Fi networks (access points) and, with a monitor-mode adapter, client devices |
-| `bmap bt` | Maps Bluetooth Classic and Bluetooth Low Energy devices |
 | `bmap payloads [name]` | Built-in payload library as JSON: name, protocol, ports, bytes, description, and the specification it was written from |
 | `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
 | `bmap describe` | The CLI contract as JSON (its schema: `schema/v1/describe.schema.json`) |
@@ -66,9 +64,6 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 | `start` | `targets`, `ports`, `ts`, `args` |
 | `host` | `host`, `ip`, `state` (`up`/`down`/`unknown`), `mac?`, `vendor?`, `technique`, `reason` |
 | `port` | `host`, `ip?` (when `host` is a name), `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason`, `service?`, `ai?`, `rtt_ms` |
-| `wifi_network` | `bssid`, `ssid` (or `hidden`), `band`, `channel`, `freq_mhz`, `width_mhz`, `signal_dbm`, `security`, `wps?`, `vendor?`, `standards?`, `technique` |
-| `wifi_client` | `mac`, `random_mac`, `bssid?` (associated AP), `probed_ssids?`, `signal_dbm`, `vendor?`, `technique` |
-| `bt_device` | `address`, `address_type`, `kind` (`classic`/`le`/`dual`), `name?`, `class?`, `appearance?`, `services?`, `manufacturer?`, `tx_power_dbm?`, `signal_dbm`, `connectable`, `technique` |
 | `error` | `code`, `message`, `hint?`, `host?`, `port?` |
 | `summary` | `open`, `closed`, `filtered`, `open_filtered?` (UDP ports that said nothing), `hosts_up`, `duration_ms`, `partial`, `exit` |
 
@@ -264,34 +259,16 @@ Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|e
 
 **Our own data.** Payloads, signatures, and port lists are written by us from public specifications and our own measurements, so everything ships under the project's MIT license. bmap does not copy, translate, or derive from other scanners' databases.
 
-### 6.6 Wi-Fi (802.11)
+### 6.6 What is out of scope
 
-| Technique | What it maps | Needs |
-|---|---|---|
-| `wifi-scan` | Networks seen by the OS scan: SSID, BSSID, band, channel, width, signal, security (Open/WEP/WPA/WPA2/WPA3, Personal/Enterprise), WPS, vendor (OUI), 802.11 standards | OS Wi-Fi API. No root on most systems |
-| `wifi-beacons` | Same as above, plus hidden networks and more detail (information elements), by listening to beacons and probe responses on every channel | Monitor-mode adapter, root |
-| `wifi-clients` | Client devices: MAC (flagged when randomized), associated AP, SSIDs they probe for, signal | Monitor-mode adapter, root |
+bmap maps IP networks. A technique belongs here when its targets are IP addresses or it finds them, so the same scope, rate limit and events apply to all of them.
 
-All Wi-Fi techniques are **passive** (`wifi-scan` uses the OS's normal active scan). No deauthentication, no frame injection, no handshake capture, no cracking.
+- **Devices on a Wi-Fi network** are in scope like on any other network: once connected, `arp`, `ndp` and `mdns` find them. An access point that isolates its clients may hide them.
+- **Wi-Fi access points** (`wifi-scan`) are not planned before 1.0. After that they may come back for Linux only, where the kernel answers over netlink (`nl80211`). Other systems would refuse with `E_UNSUPPORTED`.
+- **Wi-Fi monitor mode** (`wifi-beacons`, `wifi-clients`) is out. It needs special adapters, and it captures devices that nobody authorized bmap to map.
+- **Bluetooth** (Classic and Low Energy) is out. It has no IP targets, macOS only offers it through a system framework, and CI has no radio to test it.
 
-### 6.7 Bluetooth
-
-| Technique | What it maps | Needs |
-|---|---|---|
-| `ble-scan` | BLE advertisements: address and type (public/random), name, appearance, advertised service UUIDs, manufacturer data (company ID), TX power, signal, connectable | Bluetooth adapter. Passive scanning by default |
-| `bt-inquiry` | Bluetooth Classic devices in discoverable mode: address, name, device class (phone, headset, computer…) | Bluetooth adapter |
-| `ble-gatt` | Lists the GATT services and characteristics of a BLE device (read-only discovery: no pairing, no writes) | Connection to the device. Requires `--intrusive` |
-| `bt-sdp` | Lists the SDP services of a Classic device (no pairing) | Requires `--intrusive` |
-
-### 6.8 Wireless platform support
-
-| | Linux | macOS | Windows | Android (Termux) |
-|---|---|---|---|---|
-| `wifi-scan` | nl80211 (netlink) | CoreWLAN | Native Wifi (WlanAPI) | `termux-wifi-scaninfo` (Termux:API) |
-| `wifi-beacons`, `wifi-clients` | nl80211 + monitor mode | Not supported | Not supported | Not supported (without root and a compatible adapter) |
-| `ble-scan`, `bt-inquiry` | HCI sockets or BlueZ (D-Bus) | CoreBluetooth | WinRT Bluetooth APIs | Not available through Termux:API |
-
-Linux is the reference platform for wireless: everything goes through sockets (netlink and HCI), which fits Blood's `Net` effect best. The other platforms depend on how Blood reaches system APIs (section 13).
+The v1 contract (`bmap describe` and `bmap schema`) still names the `wifi` and `bt` commands, their techniques and their events. No version has implemented them: they are refused with `E_UNSUPPORTED`.
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
@@ -343,7 +320,7 @@ src/
   generated.blood   The contract files, embedded by scripts/embed.py
 ```
 
-Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
+Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery).
 
 
 bmap declares three C functions, for what the standard library does not offer: `socket()` for ICMP, `if_nametoindex()` for IPv6 zones, and `getsockname()` for `{lhost}`. They live in `src/system.blood` as the service `System`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
@@ -355,8 +332,8 @@ Blood's effect system makes the capabilities auditable: `report.blood` cannot op
 - Refuses more than 256 public addresses, an IPv4 `/24` or an IPv6 `/120`, without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
 - `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist that is empty or that bmap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
-- Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
-- Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.
+- Intrusive techniques (enumeration, `idle`, zone transfers) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
+- `--redact` (planned) hashes MAC addresses so the output can be shared without personal data.
 - No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
 - `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
 
@@ -415,13 +392,13 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 - **v0.2.2**: `icmp-echo` discovery, IPv6 everywhere, `commit` in `version`, a schema for `describe`.
 - **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
 - **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`, over IPv4 and IPv6.
-- **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
 - **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
+
+There is no v0.5.0: it was wireless, which is now out of scope (section 6.6).
 
 ## 13. Open questions (depend on the compiler)
 
 - **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
-- **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
