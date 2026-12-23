@@ -242,7 +242,34 @@ test "IPv6 addresses compare by value" {
 }
 
 test "discovery labels" {
-    assert discovery_label(discovery_ports("tcp-connect:443, 80")?) == "tcp-connect:80,443"
-    assert discovery_label(discovery_ports("tcp-connect:80,81,443,9000-9002")?) == "tcp-connect:80,81,443,9000-9002"
-    assert discovery_label(discovery_ports("tcp-connect:all")?) == "tcp-connect:1-65535"
+    assert parse_discovery("tcp-connect:443, 80")?.label() == "tcp-connect:80,443"
+    assert parse_discovery("tcp-connect:80,81,443,9000-9002")?.label() == "tcp-connect:80,81,443,9000-9002"
+    assert parse_discovery("tcp-connect:all")?.label() == "tcp-connect:1-65535"
+}
+
+test "pings" {
+    let sent = echo_request(1)
+    // RFC 1071: adding up a packet with its checksum gives all ones.
+    assert sent.len() == 16
+    assert sent.view_of()[0] == 8
+    let sum: u64 = 0
+    for i in 0..8 { sum += sent.view_of()[2 * i].to_u64() * 256 + sent.view_of()[2 * i + 1].to_u64() }
+    while sum > 65535 { sum = sum % 65536 + sum / 65536 }
+    assert sum == 65535
+
+    let token: u64 = 0xfedcba9876543210
+    let reply = std.bytes.Bytes.new()
+    reply.push_u64_be(0)
+    reply.push_u64_be(token)
+    assert is_echo_reply(reply, token)
+    assert !is_echo_reply(reply, token - 1)
+    // Our own request, as a raw socket sees it on loopback.
+    assert !is_echo_reply(echo_request(token), token)
+    let framed = std.bytes.Bytes.new()
+    framed.push_byte(0x45)
+    for _i in 0..19 { framed.push_byte(0) }
+    framed.push_bytes(reply)
+    assert is_echo_reply(framed, token)
+    for n in 0..framed.len() { assert !is_echo_reply(framed.view_of()[0..n], token) }
+    for n in 0..reply.len() { assert !is_echo_reply(reply.view_of()[0..n], token) }
 }

@@ -124,7 +124,7 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `arp` | ARP who-has on the local IPv4 segment. The most reliable method on a LAN; also returns MAC and vendor (OUI) | Yes |
 | `ndp` | IPv6 Neighbor Solicitation (the IPv6 equivalent of ARP) | Yes |
 | `arp-cache` | Reads the OS neighbor table (`ip neigh`, `/proc/net/arp`, `GetIpNetTable`). Passive, sends nothing | No |
-| `icmp-echo` | ICMP echo request (ping) | Yes* |
+| `icmp-echo` | ICMP echo request (ping). IPv4 for now | No* |
 | `icmp-timestamp` | ICMP timestamp request, often allowed when echo is blocked | Yes |
 | `icmp-netmask` | ICMP address mask request (legacy hosts) | Yes |
 | `tcp-syn:<ports>` | SYN to a few ports; any SYN-ACK or RST means the host is up | Yes |
@@ -134,7 +134,7 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `sctp-init:<ports>` | SCTP INIT ping | Yes |
 | `ip-proto` | IP packets with different protocol numbers; any reply means the host is up | Yes |
 
-\* On Linux, `icmp-echo` works without root through unprivileged ICMP sockets when `net.ipv4.ping_group_range` allows it; bmap uses them when available.
+\* `icmp-echo` uses the datagram ICMP sockets that macOS gives to everyone, and Linux to the groups in `net.ipv4.ping_group_range` (every group in most distributions). Outside that range it needs root or `CAP_NET_RAW`, and without them bmap refuses with `E_PRIVILEGE` before sending anything: it never falls back to another technique. It does not need libpcap, and it does not run the `ping` of the system, whose options and output differ between platforms. `tcp-connect` is still the default, because many hosts drop pings. A future Windows build needs its own function here (`IcmpSendEcho2`).
 
 `tcp-connect` takes TCP ports only; a `U:` or `S:` one is refused. The events name the ports in order, with runs as ranges (`tcp-connect:80,443,8000-8100`), however `--discover` was written.
 
@@ -329,6 +329,7 @@ src/
   techniques.blood  Technique names and what is implemented      no effects
   payload.blood     --payload, and which payload each port gets  no effects
   engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
+  icmp.blood        ICMP sockets and echo packets                needs { IcmpSocket }
   order.blood       Shuffled order without a list (--seed)       no effects
   dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
   scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
@@ -340,6 +341,8 @@ src/
 
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
 
+
+bmap declares one C function, `socket()`, because the standard library opens no ICMP sockets. It lives in `src/icmp.blood` as the service `IcmpSocket`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
 
 Blood's effect system makes the capabilities auditable: `report.blood` cannot open sockets, and `package.blood` does not grant filesystem access to any module.
 
@@ -405,6 +408,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 - **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
 - **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads).
+- **v0.2.2**: `icmp-echo` discovery over IPv4, `commit` in `version`, a schema for `describe`.
 - **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
 - **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
 - **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
@@ -414,7 +418,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 - **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
-- Unprivileged ICMP sockets, and `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket. The library has no `getsockname` for addresses either: bmap finds `{lhost}` by trying to bind.
+- `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket. The library has no `getsockname` for addresses either: bmap finds `{lhost}` by trying to bind.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
 - Intel macOS and Windows builds, blocked on the compiler (section 11).

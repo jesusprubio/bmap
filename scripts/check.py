@@ -21,7 +21,8 @@ warning. It checks:
 8. src/generated.blood is up to date, what `bmap describe` prints is valid against its schema
    (every flag has a description), and data/describe.json lists exactly
    the flags, commands, exit codes and error codes that the code and the
-   schema have. Every flag is used by at least one case.
+   schema have. Every flag is used by at least one case. The only C function is socket(),
+   declared in src/icmp.blood.
 
 scripts/run_cases.py runs the cases against a real binary.
 """
@@ -258,6 +259,13 @@ same("error code", set(contract["error_codes"]), ERROR_CODES)
 for flag in contract["flags"]:
     if not {flag["name"], flag.get("short")} & used_args:
         fail("coverage", f"no case uses {flag['name']}")
+# FFI: one C function, declared in one file.
+package = re.sub(r"//.*", "", (ROOT / "package.blood").read_text())
+if re.findall(r"\bffi\b.*", package) != ['ffi: Ffi { symbols: ["socket"] }']:
+    fail("package.blood", 'the only FFI allowed is: ffi: Ffi { symbols: ["socket"] }')
+for path in sorted((ROOT / "src").rglob("*.blood")):
+    if path.name != "icmp.blood" and re.search(r"^\s*[a-z ]*\bextern\b", path.read_text(), re.M):
+        fail(rel(path), "C functions are declared only in src/icmp.blood")
 if failures == before:
     ok(f"contract ({len(contract['flags'])} flags, {len(contract['commands'])} commands)")
 

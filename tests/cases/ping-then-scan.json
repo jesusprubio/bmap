@@ -1,0 +1,72 @@
+{
+  "v": 1,
+  "name": "ping-then-scan",
+  "description": "A host that answers a ping is up, and then its ports are scanned.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "47195",
+    "--discover",
+    "icmp-echo",
+    "--only",
+    "all"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "icmp-echo",
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "47195",
+          "--discover",
+          "icmp-echo",
+          "--only",
+          "all"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "127.0.0.1",
+        "ip": "127.0.0.1",
+        "state": "up",
+        "technique": "icmp-echo",
+        "reason": "echo-reply"
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47195,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 1,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

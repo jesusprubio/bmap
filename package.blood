@@ -1,10 +1,12 @@
 /// bmap: the first network mapper built for (and by) AI agents.
 Package {
     name: "bmap"
-    version: "0.2.1"
+    version: "0.2.2"
     src: "src"
     entry: "bmap.main"
     toolchain: "0.0.19"
     // Only the capabilities a network mapper needs. No filesystem access.
     caps: [.Net, .Stdio, .Env, .Clock, .Scheduler, .Process]
+    // One C function, for ICMP sockets: src/icmp.blood. scripts/check.py accepts no other.
+    ffi: Ffi { symbols: ["socket"] }
 }

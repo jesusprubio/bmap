@@ -31,6 +31,7 @@ $ bmap scan 192.0.2.10 --ports 22,80 --only all
 
 ```console
 $ bmap discover 192.168.1.0/24              # which hosts are up
+$ bmap discover 192.168.1.0/24 --discover icmp-echo  # the same with pings
 $ bmap scan 10.0.0.0/24 -p all --budget 5m  # stops cleanly after five minutes
 $ bmap scan - < hosts.txt > results.ndjson  # targets from a file, results to a file
 $ bmap scan 10.0.0.0/24 --profile polite    # slow and gentle; also --profile fast
@@ -86,7 +87,7 @@ bmap turns this around:
 | macOS x86_64 | Not available: compiler 0.0.19 fails to generate code for it |
 | Windows | Not available: there is no Blood compiler binary for Windows yet |
 
-Nothing in v0.2.0 needs root. `bmap techniques` lists what each version can do.
+Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux systems that do not allow them to every user. `bmap techniques` lists what each version can do.
 
 ## Built by agents
 
