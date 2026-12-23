@@ -30,7 +30,7 @@ This section describes the full design. `bmap describe` says what the installed 
 | `bmap discover <targets>` | Host discovery only, no port scan. Today: TCP connect and ping. Planned: ARP, NDP, UDP and the rest of section 6.1 |
 | `bmap probe <host:port>` | Detailed fingerprint of a single port. Planned |
 | `bmap payloads [name]` | Built-in payload library as JSON: name, protocol, ports, bytes, description, and the specification it was written from |
-| `bmap techniques` | Every technique as JSON: whether this version has it, since when, and whether it needs privileges |
+| `bmap techniques` | Every technique as JSON: whether this version has it (and since which one), and whether it needs privileges |
 | `bmap describe` | The CLI contract as JSON (its schema: `schema/v1/describe.schema.json`) |
 | `bmap schema [event]` | JSON Schema for the events: the content of `schema/v1/event.schema.json`, in one line to save tokens |
 | `bmap version` | `{"version":"…","commit":"…","schema":1,"platform":"…"}`. `commit` is the one that was built (in a pull request, GitHub's merge commit), and `unknown` in builds made outside CI |
