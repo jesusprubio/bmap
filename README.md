@@ -11,12 +11,6 @@ Written in [Blood](https://blood-lang.org): a safe systems language with zero `u
 One line for Linux (x86_64 and arm64), macOS (arm64) and Android with Termux (arm64). It picks the binary for your platform, checks its checksum and needs no root:
 
 ```sh
-gh release download --repo jesusprubio/bmap --pattern install.sh --output - | sh
-```
-
-While this repository is private, it needs the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) with an account that can see it. Once it is public, this will be enough:
-
-```sh
 curl -fsSL https://github.com/jesusprubio/bmap/releases/latest/download/install.sh | sh
 ```
 
@@ -49,13 +43,7 @@ $ bmap describe                             # the whole CLI as JSON
 
 ### Try it in Termux
 
-It needs a 64-bit ARM phone and [Termux](https://termux.dev), without root. Sign in once, and install:
-
-```sh
-pkg install gh
-gh auth login
-gh release download --repo jesusprubio/bmap --pattern install.sh --output - | sh
-```
+It needs a 64-bit ARM phone and [Termux](https://termux.dev), without root. Install it with [the same line](#install) as everywhere else.
 
 Then check it. The first two need no network; for the others, join a Wi-Fi network of yours and write its addresses:
 

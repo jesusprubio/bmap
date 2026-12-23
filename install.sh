@@ -7,7 +7,6 @@
 #   ... | sh -s -- --version 0.1.0   the same, when it comes through a pipe
 #
 # BMAP_INSTALL_DIR says where (default: ~/.local/bin, or $PREFIX/bin in Termux).
-# While the repository is private it needs the GitHub CLI, signed in.
 set -eu
 
 repo=jesusprubio/bmap
@@ -46,21 +45,11 @@ main() {
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
 
-    fetch() {
-        if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-            tag=
-            [ "$version" = latest ] || tag=v$version
-            # shellcheck disable=SC2086
-            gh release download $tag --repo "$repo" --pattern "$1" --dir "$tmp"
-        else
-            base=https://github.com/$repo/releases
-            if [ "$version" = latest ]; then url=$base/latest/download/$1; else url=$base/download/v$version/$1; fi
-            curl -fsSL "$url" -o "$tmp/$1"
-        fi
-    }
+    base=https://github.com/$repo/releases
+    if [ "$version" = latest ]; then base=$base/latest/download; else base=$base/download/v$version; fi
 
     for file in "$archive" SHA256SUMS; do
-        if [ -n "$from" ]; then cp "$from/$file" "$tmp/$file"; else fetch "$file" || die "cannot download $file (version $version). While the repository is private, install the GitHub CLI and run: gh auth login"; fi
+        if [ -n "$from" ]; then cp "$from/$file" "$tmp/$file"; else curl -fsSL "$base/$file" -o "$tmp/$file" || die "cannot download $file (version $version)"; fi
     done
 
     want=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
