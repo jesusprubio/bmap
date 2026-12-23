@@ -49,7 +49,7 @@ pub fn parse_v4(s: str) -> Option<u64> {
         if part.len() > 1 && part.byte(0) == '0' { return .None }
         let n = std.num.parse_u64(part) ?? 256
         if n > 255 { return .None }
-        bits *= 256 + n
+        bits = bits * 256 + n
         parts += 1
     }
     if parts == 4 { .Some(bits) } else { .None }
