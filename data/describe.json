@@ -1,0 +1,454 @@
+{
+  "summary": "The first network mapper built for (and by) AI agents. It maps; it never attacks.",
+  "output": "scan and discover print one JSON event per line (see `bmap schema`). Every other command prints one JSON document.",
+  "commands": [
+    {
+      "name": "scan",
+      "args": "<target>...",
+      "description": "Finds hosts that are up, scans their ports and reads service banners.",
+      "example": "bmap scan 192.168.1.0/24 -p 22,80,443",
+      "available": true
+    },
+    {
+      "name": "discover",
+      "args": "<target>...",
+      "description": "Finds hosts that are up, without a port scan.",
+      "example": "bmap discover 192.168.1.0/24",
+      "available": true
+    },
+    {
+      "name": "techniques",
+      "args": "",
+      "description": "Every technique, and whether this version can run it.",
+      "available": true
+    },
+    {
+      "name": "describe",
+      "args": "",
+      "description": "This document.",
+      "available": true
+    },
+    {
+      "name": "schema",
+      "args": "[event]",
+      "description": "JSON Schema of the events, or of one event type.",
+      "example": "bmap schema port",
+      "available": true
+    },
+    {
+      "name": "payloads",
+      "args": "[name]",
+      "description": "The built-in payload library, or one entry.",
+      "available": true
+    },
+    {
+      "name": "version",
+      "args": "",
+      "description": "Version, schema version and platform.",
+      "available": true
+    },
+    {
+      "name": "probe",
+      "args": "<host:port>",
+      "description": "Detailed fingerprint of one port.",
+      "available": false,
+      "since": "0.2.0"
+    },
+    {
+      "name": "wifi",
+      "args": "",
+      "description": "Maps Wi-Fi networks and devices.",
+      "available": false,
+      "since": "0.5.0"
+    },
+    {
+      "name": "bt",
+      "args": "",
+      "description": "Maps Bluetooth devices.",
+      "available": false,
+      "since": "0.5.0"
+    }
+  ],
+  "targets": "IPv4 or IPv6 address, IPv4 CIDR (10.0.0.0/24), IPv4 range (10.0.0.1-20 or 10.0.0.1-10.0.0.20) or hostname. `-` reads targets from standard input.",
+  "flags": [
+    {
+      "name": "--ports",
+      "short": "-p",
+      "value": "ports",
+      "default": "top100",
+      "description": "Ports: 22,80,443, 1-1024, top100 or all. T: and U: prefixes select the protocol.",
+      "available": true
+    },
+    {
+      "name": "--exclude-ports",
+      "value": "ports",
+      "description": "Ports to leave out, same syntax as --ports.",
+      "available": true
+    },
+    {
+      "name": "--exclude",
+      "value": "targets",
+      "repeatable": true,
+      "description": "IP addresses, CIDRs or ranges to leave out, comma-separated.",
+      "available": true
+    },
+    {
+      "name": "--technique",
+      "short": "-t",
+      "value": "names",
+      "default": "connect",
+      "repeatable": true,
+      "description": "Port scan techniques, comma-separated. This version has connect.",
+      "available": true
+    },
+    {
+      "name": "--discover",
+      "value": "technique",
+      "default": "tcp-connect:80,443",
+      "description": "Host discovery: tcp-connect:<ports>, or none to treat every host as up.",
+      "available": true
+    },
+    {
+      "name": "--detect",
+      "value": "level",
+      "default": "banner",
+      "values": [
+        "none",
+        "banner",
+        "full",
+        "agents"
+      ],
+      "description": "Service detection. banner reads what the service says first.",
+      "available": true
+    },
+    {
+      "name": "--timeout",
+      "value": "duration",
+      "default": "1500ms",
+      "description": "How long to wait for each connection. A bare number is milliseconds.",
+      "available": true
+    },
+    {
+      "name": "--retries",
+      "value": "0-10",
+      "default": 1,
+      "description": "Extra attempts after a timeout.",
+      "available": true
+    },
+    {
+      "name": "--concurrency",
+      "value": "1-240",
+      "default": 200,
+      "description": "Probes in flight.",
+      "available": true
+    },
+    {
+      "name": "--rate",
+      "value": "1-1000000",
+      "default": 1000,
+      "description": "Maximum probes per second.",
+      "available": true
+    },
+    {
+      "name": "--budget",
+      "value": "duration",
+      "description": "Time limit for the whole run. A bare number is seconds.",
+      "available": true
+    },
+    {
+      "name": "--only",
+      "value": "filter",
+      "default": "open",
+      "values": [
+        "open",
+        "all"
+      ],
+      "description": "Which results to print: open, or all to add closed and filtered ports and hosts that are down.",
+      "available": true
+    },
+    {
+      "name": "--fields",
+      "value": "names",
+      "description": "Prints only these top-level fields of host and port events, plus v and type.",
+      "available": true
+    },
+    {
+      "name": "--scope",
+      "value": "targets",
+      "repeatable": true,
+      "description": "Allowlist of IPv4 addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it.",
+      "available": true
+    },
+    {
+      "name": "--i-have-authorization",
+      "value": "none",
+      "description": "Allows more than a /24 of public addresses.",
+      "available": true
+    },
+    {
+      "name": "--payload",
+      "value": "[ports=]payload",
+      "repeatable": true,
+      "description": "What to send: hex:, b64:, text:, builtin:<name> or empty. At most 1400 bytes.",
+      "available": false,
+      "since": "0.2.0"
+    },
+    {
+      "name": "--human",
+      "value": "none",
+      "description": "Text for people instead of JSON.",
+      "available": true
+    },
+    {
+      "name": "--help",
+      "short": "-h",
+      "value": "none",
+      "description": "Same as `bmap describe`.",
+      "available": true
+    }
+  ],
+  "environment": [
+    {
+      "name": "BMAP_SCOPE",
+      "description": "Comma-separated allowlist set by the operator. Anything outside it is refused with E_SCOPE."
+    }
+  ],
+  "exit_codes": {
+    "0": "Completed, with or without open ports",
+    "1": "Completed with partial errors",
+    "2": "Invalid usage",
+    "3": "Out of scope or refused for safety",
+    "4": "Stopped early by --budget, SIGINT or SIGTERM; results are partial",
+    "5": "Internal error",
+    "6": "Technique or command not available"
+  },
+  "error_codes": {
+    "E_USAGE": "Invalid flags or arguments",
+    "E_TARGET": "Invalid target",
+    "E_RESOLVE": "Hostname could not be resolved",
+    "E_SCOPE": "Target out of scope or refused for safety",
+    "E_UNREACHABLE": "Host or network unreachable",
+    "E_BUDGET": "Time budget exhausted",
+    "E_PRIVILEGE": "The technique needs privileges the process does not have",
+    "E_UNSUPPORTED": "Not available in this version or on this platform",
+    "E_INTERNAL": "A probe could not be sent, or a bug in bmap"
+  },
+  "techniques": [
+    {
+      "name": "connect",
+      "kind": "port-scan",
+      "privileged": false,
+      "available": true,
+      "since": "0.1.0",
+      "description": "Full TCP connect()."
+    },
+    {
+      "name": "udp",
+      "kind": "port-scan",
+      "privileged": false,
+      "available": false,
+      "since": "0.2.0",
+      "description": "UDP datagram with a protocol payload."
+    },
+    {
+      "name": "syn",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "Half-open TCP scan."
+    },
+    {
+      "name": "ack",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "Maps firewall rules."
+    },
+    {
+      "name": "fin",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "FIN segment."
+    },
+    {
+      "name": "null",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "Segment without flags."
+    },
+    {
+      "name": "xmas",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "FIN, PSH and URG."
+    },
+    {
+      "name": "maimon",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "FIN and ACK."
+    },
+    {
+      "name": "window",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "ACK scan that reads the TCP window."
+    },
+    {
+      "name": "ip-proto",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "Which IP protocols the host supports."
+    },
+    {
+      "name": "idle",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.6.0",
+      "description": "Infers the state through a third host."
+    },
+    {
+      "name": "sctp-init",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.6.0",
+      "description": "SCTP INIT."
+    },
+    {
+      "name": "sctp-cookie-echo",
+      "kind": "port-scan",
+      "privileged": true,
+      "available": false,
+      "since": "0.6.0",
+      "description": "SCTP COOKIE ECHO."
+    },
+    {
+      "name": "tcp-connect",
+      "kind": "discovery",
+      "privileged": false,
+      "available": true,
+      "since": "0.1.0",
+      "description": "A connection accepted or refused means the host is up."
+    },
+    {
+      "name": "arp-cache",
+      "kind": "discovery",
+      "privileged": false,
+      "available": false,
+      "since": "0.3.0",
+      "description": "Reads the neighbour table of the system."
+    },
+    {
+      "name": "arp",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "ARP requests on the local segment."
+    },
+    {
+      "name": "ndp",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "IPv6 neighbour solicitation."
+    },
+    {
+      "name": "icmp-echo",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "ICMP echo request."
+    },
+    {
+      "name": "icmp-timestamp",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "ICMP timestamp request."
+    },
+    {
+      "name": "icmp-netmask",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "ICMP address mask request."
+    },
+    {
+      "name": "tcp-syn",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "TCP SYN to a few ports."
+    },
+    {
+      "name": "tcp-ack",
+      "kind": "discovery",
+      "privileged": true,
+      "available": false,
+      "since": "0.4.0",
+      "description": "TCP ACK to a few ports."
+    },
+    {
+      "name": "wifi-scan",
+      "kind": "wifi",
+      "privileged": false,
+      "available": false,
+      "since": "0.5.0",
+      "description": "Networks seen by the system."
+    },
+    {
+      "name": "wifi-beacons",
+      "kind": "wifi",
+      "privileged": true,
+      "available": false,
+      "since": "0.5.0",
+      "description": "Beacon frames in monitor mode."
+    },
+    {
+      "name": "wifi-clients",
+      "kind": "wifi",
+      "privileged": true,
+      "available": false,
+      "since": "0.5.0",
+      "description": "Client devices in monitor mode."
+    },
+    {
+      "name": "ble-scan",
+      "kind": "bluetooth",
+      "privileged": false,
+      "available": false,
+      "since": "0.5.0",
+      "description": "Bluetooth Low Energy advertisements."
+    },
+    {
+      "name": "bt-inquiry",
+      "kind": "bluetooth",
+      "privileged": false,
+      "available": false,
+      "since": "0.5.0",
+      "description": "Bluetooth Classic inquiry."
+    }
+  ]
+}

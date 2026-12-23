@@ -1,0 +1,244 @@
+namespace bmap
+
+/// Everything the command line asked for. Values are checked here; meaning (targets, ports,
+/// techniques) is checked by the modules that use them.
+pub struct Options {
+    command: str,
+    /// Positional arguments after the command: targets for scan and discover, a name for
+    /// schema and payloads.
+    operands: Vec<str>,
+    ports: str,
+    exclude: Vec<str>,
+    exclude_ports: str,
+    techniques: Vec<str>,
+    discover: str,
+    detect: str,
+    timeout_ms: u64,
+    concurrency: u64,
+    rate: u64,
+    retries: u64,
+    budget_ms: u64,
+    /// `--budget` as typed, for messages.
+    budget_text: str,
+    only: str,
+    fields: Vec<str>,
+    scope: Vec<str>,
+    authorized: bool,
+    human: bool,
+    payloads: Vec<str>,
+    args: Vec<str>,
+}
+
+pub const DESCRIBE_HINT: str = "Run `bmap describe` to list the flags of each command."
+/// `connect` blocks a thread, and Blood's pool holds about 254 of them.
+pub const MAX_CONCURRENCY: u64 = 240
+pub const MAX_PAYLOAD: u64 = 1400
+
+pub fn default_options(args: [str]) -> Options {
+    Options {
+        command: "",
+        operands: Vec.new(),
+        ports: "top100",
+        exclude: Vec.new(),
+        exclude_ports: "",
+        techniques: Vec.new(),
+        discover: "tcp-connect:80,443",
+        detect: "banner",
+        timeout_ms: 1500u64,
+        concurrency: 200u64,
+        rate: 1000u64,
+        retries: 1u64,
+        budget_ms: 0u64,
+        budget_text: "",
+        only: "open",
+        fields: Vec.new(),
+        scope: Vec.new(),
+        authorized: false,
+        human: false,
+        payloads: Vec.new(),
+        args: args.to_vec(),
+    }
+}
+
+/// The commands bmap knows.
+pub fn commands() -> Vec<str> {
+    ["scan", "discover", "probe", "payloads", "techniques", "describe", "schema", "version", "wifi", "bt"]
+}
+
+/// Every flag the parser accepts. `scripts/check.py` compares this list with
+/// `data/describe.json`, so the two cannot drift.
+pub fn flags() -> Vec<str> {
+    [
+        "--ports", "--technique", "--discover", "--detect", "--timeout", "--concurrency", "--rate",
+        "--retries", "--budget", "--only", "--fields", "--scope", "--exclude", "--exclude-ports",
+        "--payload", "--i-have-authorization", "--human", "--help",
+    ]
+}
+
+priv fn takes_value(flag: str) -> bool {
+    flag != "--i-have-authorization" && flag != "--human" && flag != "--help"
+}
+
+priv fn long_name(flag: str) -> str {
+    if flag == "-p" { "--ports" } else if flag == "-t" { "--technique" } else if flag == "-h" { "--help" } else { flag.clone() }
+}
+
+priv fn split_list(value: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for part in value.split(",") {
+        let p = part.trim()
+        if p.len() > 0 { out.push(p) }
+    }
+    out
+}
+
+pub const MAX_DURATION_MS: u64 = 604800000
+
+/// `500ms`, `2s` or `1m`, in milliseconds. A bare number is in `unit_ms` (`--timeout` counts
+/// milliseconds, `--budget` seconds). At most seven days.
+pub fn parse_duration_ms(flag: str, value: str, unit_ms: u64) -> u64 fails { Refusal } {
+    let bad = usage("$flag takes a duration such as 500ms, 2s or 1m, got $value", DESCRIBE_HINT)
+    let digits: view str = value[..]
+    let scale: u64 = unit_ms
+    if value.ends_with("ms") { digits = value[0..value.len() - 2u64]; scale = 1u64 }
+    else if value.ends_with("s") { digits = value[0..value.len() - 1u64]; scale = 1000u64 }
+    else if value.ends_with("m") { digits = value[0..value.len() - 1u64]; scale = 60000u64 }
+    let n = try { std.num.parse_u64(digits)? } catch { std.Malformed { .. } => { fail bad }, std.Overflow { .. } => { fail bad } }
+    if n == 0u64 { fail usage("$flag must be greater than zero", DESCRIBE_HINT) }
+    if n > MAX_DURATION_MS / scale { fail usage("$flag must be at most 7 days, got $value", DESCRIBE_HINT) }
+    n * scale
+}
+
+priv fn parse_count(flag: str, value: str, min: u64, max: u64) -> u64 fails { Refusal } {
+    let bad = usage("$flag takes a number from $min to $max, got $value", DESCRIBE_HINT)
+    let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => { fail bad }, std.Overflow { .. } => { fail bad } }
+    if n < min || n > max { fail bad }
+    n
+}
+
+/// Parses the arguments after `bmap`.
+pub fn parse(args: [str]) -> Options fails { Refusal } {
+    let o = default_options(args)
+    let known_flags = flags()
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i = i + 1u64
+        if arg.starts_with("-") && arg.len() > 1u64 {
+            let name = arg.clone()
+            let inline_value: Option<str> = .None
+            let eq = try { arg.find("=")? } catch { NotFound { .. } => arg.len() }
+            if eq < arg.len() {
+                name = arg[0..eq].clone()
+                inline_value = .Some(arg[eq + 1u64..arg.len()].clone())
+            }
+            let flag = long_name(name)
+            if !known_flags.contains(flag) {
+                fail usage("unknown flag $name", DESCRIBE_HINT)
+            }
+            if flag == "--help" { o.command = "describe"; continue }
+            if flag == "--i-have-authorization" { o.authorized = true; continue }
+            if flag == "--human" { o.human = true; continue }
+            let value = match inline_value {
+                .Some(v) => v,
+                .None => {
+                    if i >= args.len() { fail usage("flag $flag needs a value", DESCRIBE_HINT) }
+                    let v = args[i].clone()
+                    i = i + 1u64
+                    v
+                },
+            }
+            apply_flag(mut o, flag, value)?
+        } else if o.command.len() == 0 {
+            if !commands().contains(arg) {
+                fail usage("unknown command $arg", "Commands: scan, discover, probe, payloads, techniques, describe, schema, version, wifi, bt.")
+            }
+            o.command = arg
+        } else {
+            o.operands.push(arg)
+        }
+    }
+    if o.command.len() == 0 { o.command = "describe" }
+    // Checked last, because the message names the ports the payload is for.
+    for p in o.payloads { check_payload(p, o.ports)? }
+    if (o.command == "scan" || o.command == "discover") && o.operands.len() == 0 {
+        fail usage("${o.command} needs at least one target", "Example: bmap ${o.command} 192.168.1.0/24")
+    }
+    o
+}
+
+priv fn apply_flag(mut o: Options, flag: str, value: str) fails { Refusal } {
+    if flag == "--ports" { o.ports = value.clone() }
+    else if flag == "--technique" { for t in split_list(value) { o.techniques.push(t.clone()) } }
+    else if flag == "--discover" { o.discover = value.clone() }
+    else if flag == "--detect" {
+        if value != "none" && value != "banner" && value != "full" && value != "agents" {
+            fail usage("--detect takes none, banner, full or agents, got $value", DESCRIBE_HINT)
+        }
+        o.detect = value.clone()
+    }
+    else if flag == "--timeout" { o.timeout_ms = parse_duration_ms(flag, value, 1u64)? }
+    else if flag == "--budget" { o.budget_ms = parse_duration_ms(flag, value, 1000u64)?; o.budget_text = value.clone() }
+    else if flag == "--concurrency" { o.concurrency = parse_count(flag, value, 1u64, MAX_CONCURRENCY)? }
+    else if flag == "--rate" { o.rate = parse_count(flag, value, 1u64, 1000000u64)? }
+    else if flag == "--retries" { o.retries = parse_count(flag, value, 0u64, 10u64)? }
+    else if flag == "--only" {
+        if value != "open" && value != "all" { fail usage("--only takes open or all, got $value", DESCRIBE_HINT) }
+        o.only = value.clone()
+    }
+    else if flag == "--fields" { for f in split_list(value) { o.fields.push(f.clone()) } }
+    else if flag == "--scope" { for s in split_list(value) { o.scope.push(s.clone()) } }
+    else if flag == "--exclude" { for s in split_list(value) { o.exclude.push(s.clone()) } }
+    else if flag == "--exclude-ports" { o.exclude_ports = value.clone() }
+    else if flag == "--payload" { o.payloads.push(value.clone()) }
+}
+
+/// Checks a `--payload [<port-spec>=]<payload>` value: its encoding, the built-in name and the
+/// 1400-byte limit.
+pub fn check_payload(spec: str, scan_ports: str) fails { Refusal } {
+    let eq = try { spec.find("=")? } catch { NotFound { .. } => spec.len() }
+    let ports: view str = scan_ports[..]
+    let body: view str = spec[..]
+    // A `text:` payload may contain `=`, so only a prefix that looks like a port spec counts.
+    if eq < spec.len() && !spec.starts_with("text:") && !spec.starts_with("hex:") && !spec.starts_with("b64:") {
+        ports = spec[0..eq]
+        body = spec[eq + 1u64..spec.len()]
+    }
+    let size: u64 = 0u64
+    if body.starts_with("hex:") {
+        let hex: view str = body[4u64..body.len()]
+        if hex.len() % 2u64 != 0u64 || !is_hex(hex) {
+            fail usage("payload hex must have an even number of hex digits", "Example: --payload hex:deadbeef")
+        }
+        size = hex.len() / 2u64
+    } else if body.starts_with("b64:") {
+        let bad = usage("payload b64 is not valid base64", "Example: --payload b64:3q2+7w==")
+        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(body[4u64..body.len()]), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => { fail bad } }
+        size = raw.len()
+    } else if body.starts_with("text:") {
+        size = body.len() - 5u64
+    } else if body.starts_with("builtin:") {
+        let name = body[8u64..body.len()]
+        if !payload_names().contains(name.clone()) {
+            fail usage("unknown built-in payload $name", "Run `bmap payloads` to list them.")
+        }
+    } else if body == "empty" {
+        size = 0u64
+    } else if body.starts_with("@") {
+        fail unsupported("", "--payload @file is not available in this version", "Use hex:, b64:, text: or builtin: for now.")
+    } else {
+        fail usage("unknown payload $body", "Use hex:, b64:, text:, builtin:<name> or empty.")
+    }
+    if size > MAX_PAYLOAD {
+        fail usage("payload for $ports is $size bytes, the limit is 1400", "Send at most 1400 bytes so the payload fits in one datagram.")
+    }
+}
+
+priv fn is_hex(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8) || (b >= 65u8 && b <= 70u8)
+        if !ok { return false }
+    }
+    true
+}

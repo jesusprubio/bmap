@@ -1,0 +1,67 @@
+namespace bmap
+
+/// One allowlist: the operator's (`BMAP_SCOPE`) or the caller's (`--scope`).
+pub struct Allow {
+    label: str,
+    text: str,
+    hint: str,
+    spans: Vec<Span>,
+}
+
+/// Address blocks that are not public: private, shared, loopback, link-local, documentation and
+/// benchmarking (IANA IPv4 Special-Purpose Address Registry, RFC 6890).
+priv fn special_blocks() -> Vec<str> {
+    [
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+        "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15",
+    ]
+}
+
+/// The IPv4 ranges in `items`. Anything else in an allowlist is refused: a rule bmap cannot
+/// read must not be ignored.
+pub fn parse_allow(label: str, items: [str], hint: str) -> Allow fails { Refusal } {
+    let spans: Vec<Span> = Vec.new()
+    let text = ""
+    for item in items {
+        let bad = out_of_scope("$label is not valid: $item", "Use a comma-separated list of IPv4 addresses, CIDRs or ranges.")
+        let t = try { parse_target(item)? } catch { Refusal { .. } => { fail bad } }
+        match t {
+            Target.V4 { span } => spans.push(span),
+            _ => { fail bad },
+        }
+        if text.len() > 0u64 { text.push(",") }
+        text.push(item)
+    }
+    if spans.len() == 0u64 { fail out_of_scope("$label is empty", "Set it to the ranges that may be scanned, or unset it.") }
+    Allow { label: label.clone(), text, hint: hint.clone(), spans: merge(spans) }
+}
+
+pub fn Allow.check(a: Allow, token: str, span: Option<Span>) fails { Refusal } {
+    if span is .Some(s) {
+        for r in a.spans { if s.lo >= r.lo && s.hi <= r.hi { return () } }
+    }
+    fail out_of_scope("$token is outside ${a.label} (${a.text})", a.hint)
+}
+
+/// How many addresses of `spans` are public.
+pub fn public_count(spans: [Span]) -> u64 fails { Refusal } {
+    let special: Vec<Span> = Vec.new()
+    for b in special_blocks() { match parse_target(b)? { Target.V4 { span } => special.push(span), _ => () } }
+    let n: u64 = 0u64
+    for s in subtract(merge(spans), merge(special)) { n = n + s.hi - s.lo + 1u64 }
+    n
+}
+
+pub const PUBLIC_LIMIT: u64 = 256
+
+/// Refuses more than a /24 of public addresses without `--i-have-authorization`: per target,
+/// and in total, so that a large range cannot be passed in pieces.
+pub fn check_public(tokens: [str], spans: [Span], authorized: bool) fails { Refusal } {
+    if authorized { return () }
+    let hint = "Narrow the target to /24 or smaller, or pass --i-have-authorization if you are authorized to scan it."
+    for i in 0..spans.len() {
+        if public_count([spans[i]])? > PUBLIC_LIMIT { fail out_of_scope("${tokens[i]} is a public range larger than /24", hint) }
+    }
+    let total = public_count(spans)?
+    if total > PUBLIC_LIMIT { fail out_of_scope("the targets add up to $total public addresses, more than a /24", hint) }
+}

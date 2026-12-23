@@ -1,0 +1,105 @@
+namespace bmap
+
+priv fn code_of(r: Result<Target, Refusal>) -> str { match r { .Ok(_) => "ok", .Err(e) => e.code.clone() } }
+
+priv fn span_of(token: str) -> (u64, u64) {
+    let r = try parse_target(token)
+    match r { .Ok(Target.V4 { span }) => (span.lo, span.hi), _ => (0u64, 0u64) }
+}
+
+test "targets parse to spans" {
+    assert span_of("10.0.0.5") == (167772165u64, 167772165u64)
+    assert span_of("10.0.0.5/24") == (167772160u64, 167772415u64)
+    assert span_of("0.0.0.0/0") == (0u64, 4294967295u64)
+    assert span_of("10.0.0.1-20") == (167772161u64, 167772180u64)
+    assert span_of("10.0.0.250-10.0.1.2") == (167772410u64, 167772418u64)
+}
+
+test "bad targets are refused" {
+    for t in ["10.0.0.0/33", "10.0.0.300", "10.0.0", "010.0.0.1", "10.0.0.9-1", "10.0.0.1-300", "10.0.0.0/", "a b", "-x", "fe80::/64", ""] {
+        assert code_of(try parse_target(t)) == "E_TARGET"
+    }
+    assert code_of(try parse_target("host-1.example.org")) == "ok"
+    assert code_of(try parse_target("::1")) == "ok"
+}
+
+test "merge and subtract keep every address once" {
+    let m = merge([Span { lo: 10u64, hi: 20u64 }, Span { lo: 1u64, hi: 5u64 }, Span { lo: 15u64, hi: 30u64 }, Span { lo: 6u64, hi: 7u64 }])
+    assert m.len() == 2u64
+    assert m[0u64].hi == 7u64
+    assert m[1u64].hi == 30u64
+    let s = subtract(m, [Span { lo: 1u64, hi: 2u64 }, Span { lo: 12u64, hi: 13u64 }, Span { lo: 30u64, hi: 40u64 }])
+    assert s.len() == 3u64
+    assert s[0u64].lo == 3u64
+    assert s[1u64].hi == 11u64
+    assert s[2u64].lo == 14u64
+    assert s[2u64].hi == 29u64
+}
+
+test "hosts are found by index without expansion" {
+    let h = Hosts.new()
+    h.add_span(Span { lo: 167772160u64, hi: 184549375u64 })
+    h.add_one("a.example", "192.0.2.1")
+    h.add_one("a.example", "192.0.2.1")
+    h.add_span(Span { lo: 1u64, hi: 2u64 })
+    assert h.total == 16777219u64
+    assert h.at(0u64).ip == "10.0.0.0"
+    assert h.at(16777215u64).ip == "10.255.255.255"
+    assert h.at(16777216u64).name == "a.example"
+    assert h.at(16777218u64).ip == "0.0.0.2"
+}
+
+test "port lists" {
+    let p = parse_ports("T:22,80,U:53,161,T:20-23", "21")?
+    assert p.tcp.len() == 4u64
+    assert p.tcp[1u64] == 22u16
+    assert p.udp.len() == 2u64
+    assert parse_ports("all", "")?.tcp.len() == 65535u64
+    assert parse_ports("top100", "")?.tcp.len() == 100u64
+    for bad in ["0", "65536", "5-1", "x", "22,,80", "", "-", "T:"] {
+        let r = try parse_ports(bad, "")
+        assert r is .Err(_)
+    }
+}
+
+test "public ranges add up" {
+    let a = Span { lo: 134744064u64, hi: 134744319u64 }
+    let b = Span { lo: 134744320u64, hi: 134744575u64 }
+    assert public_count([a])? == 256u64
+    assert public_count([Span { lo: 167772160u64, hi: 184549375u64 }])? == 0u64
+    let one = try check_public(["a"], [a], false)
+    assert one is .Ok(_)
+    let both = try check_public(["a", "b"], [a, b], false)
+    assert both is .Err(_)
+    let allowed = try check_public(["a", "b"], [a, b], true)
+    assert allowed is .Ok(_)
+}
+
+test "durations" {
+    assert parse_duration_ms("--x", "500ms", 1u64)? == 500u64
+    assert parse_duration_ms("--x", "2s", 1u64)? == 2000u64
+    assert parse_duration_ms("--x", "1m", 1u64)? == 60000u64
+    assert parse_duration_ms("--x", "5", 1000u64)? == 5000u64
+    for bad in ["0", "", "s", "x", "99999999999999999m", "8d", "-1"] {
+        let r = try parse_duration_ms("--x", bad, 1u64)
+        assert r is .Err(_)
+    }
+}
+
+test "json text is escaped and keeps UTF-8" {
+    assert json_str("a\"b\\c\nñ") == "\"a\\\"b\\\\c\\nñ\""
+    assert json_str("\u{1}") == "\"\\u0001\""
+}
+
+test "banners are identified" {
+    let ssh = identify(std.bytes.of_str("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3\r\n"))
+    assert ssh.name == "ssh"
+    assert ssh.product == "OpenSSH"
+    assert ssh.version == "9.6p1"
+    assert ssh.banner == "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3"
+    assert identify(std.bytes.of_str("220 mail.example ESMTP ready\r\n")).name == "smtp"
+    assert identify(std.bytes.of_str("+OK ready\r\n")).name == "pop3"
+    assert identify([74u8, 0u8, 0u8, 0u8, 10u8, 56u8, 46u8, 48u8, 0u8, 1u8]).version == "8.0"
+    assert identify([255u8, 0u8]).name == "unknown"
+    assert identify([255u8, 0u8]).banner == "\\xff\\x00"
+}

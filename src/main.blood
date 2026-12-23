@@ -1,0 +1,191 @@
+namespace bmap
+
+/// Prints `refusal` and the closing summary, and returns the exit code.
+priv fn refuse(r: Reporter, refusal: Refusal) -> u8 needs { std.sys.Stdio } {
+    let code = refusal.exit_code()
+    let _ = r.emit(refusal.event())
+    let _ = r.emit(empty_summary(code))
+    code
+}
+
+/// Targets from standard input: separated by blanks or new lines, `#` starts a comment.
+priv fn stdin_targets() -> Vec<str> needs { std.sys.Stdio } fails { Refusal } {
+    let raw = std.bytes.Bytes.new()
+    loop {
+        let r = try std.sys.Stdio.read_in(mut raw)
+        match r {
+            .Ok(n) => { if n == 0u64 { break } },
+            .Err(_) => { fail usage("cannot read targets from standard input", DESCRIBE_HINT) },
+        }
+        if raw.len() > 16777216u64 { fail usage("more than 16 MiB of targets on standard input", DESCRIBE_HINT) }
+    }
+    let out: Vec<str> = Vec.new()
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    for line in text.split("\n") {
+        let end = try { line.find("#")? } catch { NotFound { .. } => line.len() }
+        let kept = line[0u64..end].clone()
+        let clean = kept.replace("\t", " ").replace("\r", " ").replace(",", " ")
+        for word in clean.split(" ") {
+            if word.len() > 0u64 { out.push(word.clone()) }
+        }
+    }
+    out
+}
+
+/// The allowlists that apply: the operator's first, so that `--scope` can only narrow it.
+priv fn allowlists(o: Options) -> Vec<Allow> needs { std.sys.Env } fails { Refusal } {
+    let out: Vec<Allow> = Vec.new()
+    if std.sys.Env.var("BMAP_SCOPE") is .Some(text) {
+        let items: Vec<str> = Vec.new()
+        for part in text.split(",") { let p = part.trim(); if p.len() > 0u64 { items.push(p.clone()) } }
+        out.push(parse_allow("BMAP_SCOPE", items, "BMAP_SCOPE is set by the operator; flags can only narrow it.")?)
+    }
+    if o.scope.len() > 0u64 {
+        out.push(parse_allow("--scope", o.scope, "Add the target to --scope, or remove it from the targets.")?)
+    }
+    out
+}
+
+priv struct Prepared { hosts: Hosts, unresolved: Vec<Refusal> }
+
+/// Checks every target against the safety rules and turns it into addresses. Nothing is sent
+/// to a target here; hostnames go to the system resolver.
+priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+    let tokens: Vec<str> = Vec.new()
+    for t in o.operands {
+        if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
+    }
+    if tokens.len() == 0u64 { fail usage("no targets on standard input", DESCRIBE_HINT) }
+    let allow = allowlists(o)?
+    let holes: Vec<Span> = Vec.new()
+    let not_v6: Vec<str> = Vec.new()
+    for x in o.exclude {
+        match parse_target(x)? {
+            Target.V4 { span } => holes.push(span),
+            Target.V6 { ip } => not_v6.push(ip.clone()),
+            Target.Name { .. } => { fail usage("--exclude takes IP addresses, CIDRs or ranges, got $x", DESCRIBE_HINT) },
+        }
+    }
+    holes = merge(holes)
+
+    // Every token must parse before any name is looked up.
+    let parsed: Vec<Target> = Vec.new()
+    for t in tokens { parsed.push(parse_target(t)?) }
+
+    let out = Prepared { hosts: Hosts.new(), unresolved: Vec.new() }
+    let plain: Vec<Span> = Vec.new()
+    let all: Vec<Span> = Vec.new()
+    let labels: Vec<str> = Vec.new()
+    let named: Vec<(str, str)> = Vec.new()
+    for i in 0..parsed.len() {
+        let token = tokens[i].clone()
+        match parsed[i] {
+            Target.V4 { span } => {
+                for a in allow { a.check(token, .Some(span))? }
+                plain.push(span)
+                all.push(span)
+                labels.push(token)
+            },
+            Target.V6 { ip } => {
+                for a in allow { a.check(token, .None)? }
+                named.push(("", ip.clone()))
+            },
+            Target.Name { host } => {
+                let looked = try std.sys.Dns.resolve(host)
+                let found: Vec<str> = match looked {
+                    .Ok(list) => list,
+                    .Err(e) => { out.unresolved.push(unresolved(host, e)); Vec.new() },
+                }
+                if found.len() == 0u64 { continue }
+                // One address per name: the first IPv4 one, or the first of any kind.
+                let ip = found[0u64].clone()
+                for f in found { if parse_v4(f) is .Some(_) { ip = f.clone(); break } }
+                let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
+                for a in allow { a.check("$token ($ip)", span)? }
+                if span is .Some(s) { all.push(s); labels.push(token) }
+                named.push((host.clone(), ip))
+            },
+        }
+    }
+    check_public(labels, all, o.authorized)?
+    for s in subtract(merge(plain), holes) { out.hosts.add_span(s) }
+    for (name, ip) in named {
+        let skip = not_v6.contains(ip)
+        if parse_v4(ip) is .Some(n) { for h in holes { if n >= h.lo && n <= h.hi { skip = true } } }
+        if !skip { out.hosts.add_one(name, ip) }
+    }
+    if out.hosts.total > MAX_HOSTS { fail bad_target("the targets add up to ${out.hosts.total} hosts, the limit is $MAX_HOSTS") }
+    out
+}
+
+priv fn unresolved(host: str, e: std.sys.DnsError) -> Refusal {
+    let why = match e {
+        std.sys.DnsError.NotFound { .. } => "no such host",
+        std.sys.DnsError.InvalidHost { .. } => "not a valid host name",
+        std.sys.DnsError.TemporaryFailure { .. } => "the DNS server did not answer",
+        _ => "the DNS server failed",
+    }
+    Refusal {
+        code: "E_RESOLVE",
+        message: "$host: $why",
+        hint: "Check the name and this machine's DNS settings, or give the IP address.",
+        host: host.clone(),
+    }
+}
+
+/// `scan` and `discover`.
+priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+    let started = std.sys.Clock.now()
+    check_scan_techniques(o.techniques)?
+    let ports = parse_ports(o.ports, o.exclude_ports)?
+    if ports.udp.len() > 0u64 { fail unsupported("udp", "technique udp is not available in this version", TECHNIQUES_HINT) }
+    if o.payloads.len() > 0u64 { fail unsupported("", "--payload is not available in this version", "It arrives with UDP scanning. Run `bmap payloads` to see the library.") }
+    if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
+    let discovery = discovery_ports(o.discover)?
+    if o.command == "discover" && discovery.len() == 0u64 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
+    let p = prepare(o)?
+    let interrupted = "cannot watch for signals"
+    let w = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch { std.sys.IoError { .. } => { fail Refusal { code: "E_INTERNAL", message: interrupted, hint: "Report it as a bug." } } }
+
+    let e = Event.new("start")
+    e.put_u64("targets", p.hosts.total)
+    e.put_u64("ports", if o.command == "discover" { 0u64 } else { ports.tcp.len() })
+    e.put_str("ts", std.time.format_rfc3339(std.sys.Clock.wall()))
+    let used: Vec<str> = Vec.new()
+    if discovery.len() > 0u64 { used.push(o.discover.clone()) }
+    if o.command != "discover" { used.push("connect") }
+    e.put_raw("techniques", json_str_list(used))
+    e.put_raw("args", json_str_list(o.args))
+    let _ = r.emit(e)
+    for u in p.unresolved { let _ = r.emit(u.event()) }
+    let code = run_scan(o, p.hosts, ports, discovery, p.unresolved.len(), r, w, started)
+    // The process ends here, so a watcher that does not close changes nothing.
+    let _ = try std.sys.Signals.close(move w)
+    code
+}
+
+priv fn run(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+    if o.command == "scan" || o.command == "discover" { return scan_command(o, r)? }
+    if o.command == "wifi" || o.command == "bt" || o.command == "probe" {
+        fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
+    }
+    let text = document(o)?
+    if write_text(text) { 0u8 } else { 1u8 }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Signals } {
+    provide { std.tasks.PoolTasks } {
+        let args = std.os.args()
+        // Options that shape the output are known even when the rest of the line is wrong.
+        let r = Reporter { human: args.contains("--human"), fields: Vec.new() }
+        let parsed = try parse(args)
+        match parsed {
+            .Err(e) => refuse(r, e),
+            .Ok(o) => {
+                r.fields = o.fields.clone()
+                let done = try run(o, r)
+                match done { .Ok(code) => code, .Err(e) => refuse(r, e) }
+            },
+        }
+    }
+}

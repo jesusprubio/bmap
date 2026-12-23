@@ -1,0 +1,104 @@
+namespace bmap
+
+/// One NDJSON event: ordered fields whose values are already JSON text.
+pub struct Event {
+    keys: Vec<str>,
+    vals: Vec<str>,
+}
+
+/// A new event of `kind`, with the schema version first.
+pub fn Event.new(kind: str) -> Event {
+    let e = Event { keys: Vec.new(), vals: Vec.new() }
+    e.keys.push("v")
+    e.vals.push("1")
+    e.keys.push("type")
+    e.vals.push(json_str(kind))
+    e
+}
+
+pub fn Event.put_raw(mut e: Event, key: str, json: str) {
+    e.keys.push(key.clone())
+    e.vals.push(json.clone())
+}
+
+pub fn Event.put_str(mut e: Event, key: str, value: str) {
+    e.put_raw(key, json_str(value))
+}
+
+pub fn Event.put_u64(mut e: Event, key: str, value: u64) {
+    e.put_raw(key, "$value")
+}
+
+pub fn Event.put_bool(mut e: Event, key: str, value: bool) {
+    e.put_raw(key, if value { "true" } else { "false" })
+}
+
+/// The event as one JSON line. With `fields`, only those top-level fields (plus `v` and
+/// `type`) are kept; a dotted field such as `service.name` keeps its top-level parent.
+pub fn Event.line(e: Event, fields: [str]) -> str {
+    let s = "{"
+    let first = true
+    for i in 0..e.keys.len() {
+        let k = e.keys[i].clone()
+        if fields.len() > 0 && k != "v" && k != "type" && !field_wanted(fields, k) {
+            continue
+        }
+        if !first { s.push(",") }
+        first = false
+        s.push(json_str(k))
+        s.push(":")
+        s.push(e.vals[i].clone())
+    }
+    s.push("}\n")
+    s
+}
+
+priv fn field_wanted(fields: [str], key: str) -> bool {
+    for f in fields {
+        if f == key { return true }
+        let prefix = "$key."
+        if f.starts_with(prefix) { return true }
+    }
+    false
+}
+
+/// `s` as a JSON string literal (RFC 8259): quotes, backslashes and control characters escaped.
+/// Plain bytes are copied in runs, so multi-byte UTF-8 characters stay intact.
+pub fn json_str(s: str) -> str {
+    let out = "\""
+    let hex = "0123456789abcdef"
+    let run: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 34u8 || b == 92u8 || b < 32u8 {
+            if i > run { out.push(s[run..i].clone()) }
+            run = i + 1u64
+            if b == 34u8 { out.push("\\\"") }
+            else if b == 92u8 { out.push("\\\\") }
+            else if b == 10u8 { out.push("\\n") }
+            else if b == 13u8 { out.push("\\r") }
+            else if b == 9u8 { out.push("\\t") }
+            else {
+                out.push("\\u00")
+                let hi = (b / 16u8).to_u64()
+                let lo = (b % 16u8).to_u64()
+                out.push(hex[hi..hi + 1u64].clone())
+                out.push(hex[lo..lo + 1u64].clone())
+            }
+        }
+    }
+    if s.len() > run { out.push(s[run..s.len()].clone()) }
+    out.push("\"")
+    out
+}
+
+/// A JSON array of strings.
+pub fn json_str_list(xs: [str]) -> str {
+    let out = "["
+    for i in 0..xs.len() {
+        if i > 0 { out.push(",") }
+        out.push(json_str(xs[i]))
+    }
+    out.push("]")
+    out
+}

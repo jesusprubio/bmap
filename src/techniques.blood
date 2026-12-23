@@ -1,0 +1,38 @@
+namespace bmap
+
+pub const TECHNIQUES_HINT: str = "Run `bmap techniques` to see what this version supports."
+
+/// Port scan techniques of the design (docs/DESIGN.md section 6.3).
+pub fn scan_techniques() -> Vec<str> {
+    [
+        "connect", "udp", "syn", "ack", "fin", "null", "xmas", "maimon", "window", "idle",
+        "ip-proto", "sctp-init", "sctp-cookie-echo",
+    ]
+}
+
+/// Host discovery techniques of the design (section 6.1), without their port lists.
+pub fn discovery_techniques() -> Vec<str> {
+    [
+        "tcp-connect", "arp", "ndp", "arp-cache", "icmp-echo", "icmp-timestamp", "icmp-netmask", "tcp-syn", "tcp-ack",
+        "udp", "sctp-init", "ip-proto",
+    ]
+}
+
+/// Accepts only techniques this version implements. It never falls back to another one.
+pub fn check_scan_techniques(names: [str]) fails { Refusal } {
+    for t in names {
+        if !scan_techniques().contains(t) { fail usage("unknown technique $t", TECHNIQUES_HINT) }
+        if t != "connect" { fail unsupported(t, "technique $t is not available in this version", TECHNIQUES_HINT) }
+    }
+}
+
+/// The ports `--discover` connects to; empty when discovery is off (`none`).
+pub fn discovery_ports(spec: str) -> Vec<u16> fails { Refusal } {
+    if spec == "none" { return Vec.new() }
+    let colon = try { spec.find(":")? } catch { NotFound { .. } => spec.len() }
+    let name = spec[0u64..colon].clone()
+    if !discovery_techniques().contains(name) { fail usage("unknown discovery technique $name", TECHNIQUES_HINT) }
+    if name != "tcp-connect" { fail unsupported(name, "technique $name is not available in this version", TECHNIQUES_HINT) }
+    if colon + 1u64 >= spec.len() { fail usage("--discover tcp-connect needs ports", "Example: --discover tcp-connect:80,443") }
+    parse_ports(spec[colon + 1u64..spec.len()], "")?.tcp
+}

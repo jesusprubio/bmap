@@ -1,0 +1,158 @@
+namespace bmap
+
+/// What the workers of one run share.
+pub struct Control {
+    /// 0 while running, then one of the STOP_ values.
+    stop: std.sync.Atomic<u64>,
+    /// When the next probe may leave (monotonic ns), for `--rate`.
+    slot: std.sync.Atomic<u64>,
+    interval_ns: u64,
+    /// Monotonic ns when `--budget` runs out, or 0.
+    deadline_ns: u64,
+    timeout_ms: u64,
+    retries: u64,
+    banner: bool,
+}
+
+pub const STOP_BUDGET: u64 = 1
+pub const STOP_SIGNAL: u64 = 2
+pub const STOP_OUTPUT: u64 = 3
+
+/// `EHOSTDOWN`, which std does not name: macOS reports it when ARP gets no answer.
+priv const HOST_DOWN: i32 = match std.os.target() { .MacOs => 64i32, _ => 112i32 }
+
+pub const NS_PER_MS: u64 = 1000000
+
+/// The result of probing one port.
+pub enum Outcome {
+    Open { ms: u64, service: Option<Service> },
+    Closed { ms: u64 },
+    Filtered,
+    /// The network said the host cannot be reached.
+    Unreachable { code: i32 },
+    /// The run ended before the probe could finish.
+    Stopped,
+    /// This machine could not send the probe.
+    Failed { what: str },
+}
+
+priv struct Reply { ms: u64, service: Option<Service> }
+
+pub fn Control.stopped(c: Control) -> bool { c.stop.load(std.sync.Ordering.Acquire) != 0u64 }
+
+/// Stops the run. The first reason wins.
+pub fn Control.halt(c: Control, why: u64) {
+    let _ = c.stop.compare_exchange(0u64, why, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+}
+
+/// Milliseconds a probe may take now: `want`, or less when the budget is about to end.
+priv fn Control.allowed_ms(c: Control, want: u64) -> u64 needs { std.sys.Clock } {
+    if c.stopped() { return 0u64 }
+    if c.deadline_ns == 0u64 { return want }
+    let now = std.sys.Clock.now()
+    if now >= c.deadline_ns { c.halt(STOP_BUDGET); return 0u64 }
+    let left = (c.deadline_ns - now) / NS_PER_MS + 1u64
+    if left < want { left } else { want }
+}
+
+/// Waits for this probe's turn, so that no more than `--rate` probes leave per second.
+priv fn Control.pace(c: Control) needs { std.sys.Clock } {
+    loop (seen: u64 = c.slot.load(std.sync.Ordering.Relaxed)) {
+        let now = std.sys.Clock.now()
+        let mine = if seen > now { seen } else { now }
+        let (was, won) = c.slot.compare_exchange(seen, mine + c.interval_ns, std.sync.Ordering.AcqRel, std.sync.Ordering.Relaxed)
+        if !won { continue(was) }
+        // Sleep in slices so that a stopped run ends promptly.
+        while !c.stopped() {
+            let t = std.sys.Clock.now()
+            if t >= mine { break }
+            if c.deadline_ns != 0u64 && t >= c.deadline_ns { c.halt(STOP_BUDGET); break }
+            let left = mine - t
+            std.sys.Clock.sleep(std.time.nanos(if left > 50000000u64 { 50000000u64 } else { left }))
+        }
+        break
+    }
+}
+
+/// Reads what the service says first, for at most `wait_ms`.
+priv fn listen_banner(fd: std.os.Fd, wait_ms: u64) -> Option<Service> needs { std.sys.Net, std.sys.Clock } {
+    let raw = std.bytes.Bytes.new()
+    let end = std.sys.Clock.now() + wait_ms * NS_PER_MS
+    let ready = try std.sys.Net.set_nonblocking(fd, true)
+    if ready is .Err(_) { return .None }
+    let pause: u64 = 1u64
+    while std.sys.Clock.now() < end {
+        let got = try std.sys.Net.recv_upto(fd, mut raw, 1024u64)
+        match got {
+            .Ok(_) => { break },
+            .Err(e) => match e.kind {
+                std.sys.IoKind.WouldBlock => {
+                    std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
+                    if pause < 20u64 { pause = pause * 2u64 }
+                },
+                _ => { break },
+            },
+        }
+    }
+    if raw.len() == 0u64 { .None } else { .Some(identify(raw.view_of())) }
+}
+
+priv fn session(addr: std.sys.SocketAddr, c: Control, timeout_ms: u64) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let limit = std.os.Timespec { sec: (timeout_ms / 1000u64).to_i64(), nsec: (timeout_ms % 1000u64 * NS_PER_MS).to_i64() }
+    let fd = std.sys.Net.connect(addr, .Some(limit))?
+    let ms = (std.sys.Clock.now() - t0) / NS_PER_MS
+    let service: Option<Service> = if c.banner { listen_banner(fd, c.allowed_ms(c.timeout_ms)) } else { .None }
+    std.sys.Net.close_quiet(move fd)
+    Reply { ms, service }
+}
+
+/// Connects to one port, repeating after a timeout up to `--retries` times.
+pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std.sys.Clock } {
+    let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
+    let tries: u64 = 0u64
+    let starved: u64 = 0u64
+    loop {
+        c.pace()
+        let ms = c.allowed_ms(c.timeout_ms)
+        if ms == 0u64 { return Outcome.Stopped }
+        let t0 = std.sys.Clock.now()
+        let r = try session(addr, c, ms)
+        let e = match r {
+            .Ok(reply) => { return Outcome.Open { ms: reply.ms, service: reply.service } },
+            .Err(e) => e,
+        }
+        let code: i32 = match e.kind {
+            std.sys.IoKind.TimedOut => std.os.ETIMEDOUT,
+            std.sys.IoKind.Denied => std.os.EACCES,
+            std.sys.IoKind.Other { code } => code,
+            _ => 0i32,
+        }
+        if code == std.os.ECONNREFUSED || code == std.os.ECONNRESET {
+            return Outcome.Closed { ms: (std.sys.Clock.now() - t0) / NS_PER_MS }
+        }
+        if code == std.os.ETIMEDOUT {
+            // A timeout cut short by the budget says nothing about the port.
+            if ms < c.timeout_ms { c.halt(STOP_BUDGET); return Outcome.Stopped }
+            tries = tries + 1u64
+            if tries > c.retries { return Outcome.Filtered }
+            continue
+        }
+        if code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN {
+            return Outcome.Unreachable { code }
+        }
+        if (code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR) && starved < 100u64 {
+            // Out of descriptors or local ports: wait for other probes to finish.
+            starved = starved + 1u64
+            std.sys.Clock.sleep(std.time.millis(20))
+            continue
+        }
+        return Outcome.Failed { what: "connect failed with system error $code" }
+    }
+}
+
+pub fn unreachable_text(code: i32) -> str {
+    if code == std.os.ENETUNREACH { "network is unreachable" }
+    else if code == std.os.EACCES { "not allowed by this machine" }
+    else { "no route to host" }
+}

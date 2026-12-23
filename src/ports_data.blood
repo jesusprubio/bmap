@@ -1,0 +1,20 @@
+namespace bmap
+
+/// The default TCP port list (`top100`): 100 ports chosen by hand for bmap from the IANA Service
+/// Name and Transport Protocol Port Number Registry and the documented defaults of common
+/// software (databases, container platforms, industrial protocols, local AI runtimes). It is our
+/// own choice, sorted by port number, and not derived from any scanner's frequency data.
+pub fn top_tcp() -> Vec<u16> {
+    [
+        21u16, 22u16, 23u16, 25u16, 53u16, 80u16, 81u16, 88u16, 102u16, 110u16,
+        111u16, 135u16, 139u16, 143u16, 179u16, 389u16, 443u16, 445u16, 465u16, 502u16,
+        515u16, 548u16, 554u16, 587u16, 631u16, 636u16, 873u16, 993u16, 995u16, 1080u16,
+        1194u16, 1234u16, 1433u16, 1521u16, 1723u16, 1883u16, 1900u16, 2049u16, 2222u16, 2375u16,
+        2376u16, 2379u16, 3000u16, 3128u16, 3306u16, 3389u16, 3478u16, 4000u16, 4369u16, 5000u16,
+        5060u16, 5061u16, 5353u16, 5432u16, 5601u16, 5672u16, 5683u16, 5900u16, 5984u16, 6006u16,
+        6333u16, 6379u16, 6443u16, 6667u16, 7001u16, 7474u16, 7860u16, 8000u16, 8001u16, 8008u16,
+        8009u16, 8080u16, 8081u16, 8086u16, 8088u16, 8188u16, 8265u16, 8443u16, 8501u16, 8545u16,
+        8880u16, 8883u16, 8888u16, 9000u16, 9090u16, 9091u16, 9092u16, 9100u16, 9200u16, 9418u16,
+        9443u16, 10000u16, 10250u16, 11211u16, 11434u16, 19530u16, 20000u16, 27017u16, 44818u16, 50000u16,
+    ]
+}

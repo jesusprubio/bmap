@@ -369,17 +369,17 @@ GitHub Actions workflows, to be added when the compiler is published:
 
 Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
-- **v0.1**: `connect`, `tcp-connect` discovery, NDJSON, banners, `describe`/`schema`/`techniques`, CI on every platform.
-- **v0.2**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
-- **v0.3**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
-- **v0.4**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
-- **v0.5**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
-- **v0.6**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
+- **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `describe`/`schema`/`techniques`, CI on every platform.
+- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
+- **v0.3.0**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
+- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
+- **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
+- **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
 
 ## 13. Open questions (depend on the compiler)
 
 - Socket API and timeouts in Blood's stdlib.
-- **Raw sockets and packet capture** (main risk): does a zero-`unsafe` stdlib expose `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4 depends on Blood adding it. Unprivileged techniques do not depend on it.
+- **Raw sockets and packet capture** (main risk): does a zero-`unsafe` stdlib expose `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
 - Unprivileged ICMP sockets and `IP_RECVERR` for UDP scanning without root.
 - Concurrency model (`Tasks`: work stealing? async?).

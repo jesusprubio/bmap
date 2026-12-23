@@ -1,0 +1,103 @@
+namespace bmap
+
+/// What a service said first, and what that identifies.
+pub struct Service {
+    name: str,
+    product: str,
+    version: str,
+    banner: str,
+    /// Hundredths, so 95 prints as 0.95.
+    confidence: u64,
+}
+
+pub const BANNER_MAX: u64 = 256
+
+/// `raw` as printable ASCII, with every other byte written as `\xNN`, cut at 256 characters.
+pub fn printable(raw: [u8]) -> str {
+    let hex = "0123456789abcdef"
+    let out = ""
+    let ascii = " !\"#$$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    for b in raw {
+        if b >= 32u8 && b < 127u8 {
+            if out.len() + 1u64 > BANNER_MAX { break }
+            let i = b.to_u64() - 32u64
+            out.push(ascii[i..i + 1u64])
+        } else {
+            if out.len() + 4u64 > BANNER_MAX { break }
+            let hi = (b / 16u8).to_u64()
+            let lo = (b % 16u8).to_u64()
+            out.push("\\x")
+            out.push(hex[hi..hi + 1u64])
+            out.push(hex[lo..lo + 1u64])
+        }
+    }
+    out
+}
+
+/// `raw` without its closing line break.
+priv fn trimmed(raw: [u8]) -> [u8] from { raw } {
+    let end = raw.len()
+    while end > 0u64 && (raw[end - 1u64] == 13u8 || raw[end - 1u64] == 10u8) { end = end - 1u64 }
+    raw[0u64..end]
+}
+
+/// The first line of `raw`, printable.
+priv fn first_line(raw: [u8]) -> str {
+    let end: u64 = 0u64
+    while end < raw.len() && raw[end] != 13u8 && raw[end] != 10u8 { end = end + 1u64 }
+    printable(raw[0u64..end])
+}
+
+priv fn cut(s: str, sep: str) -> (str, str) {
+    let i = try { s.find(sep)? } catch { NotFound { .. } => s.len() }
+    if i == s.len() { (s.clone(), "") } else { (s[0u64..i].clone(), s[i + sep.len()..s.len()].clone()) }
+}
+
+/// Identifies a service from what it sends on connect. Written from the protocol documents:
+/// RFC 4253 section 4.2 (SSH), RFC 5321 section 4.2 (SMTP), RFC 959 section 5.4 (FTP),
+/// RFC 1939 section 4 (POP3), RFC 9051 section 7.1 (IMAP), RFC 6143 section 7.1.1 (RFB) and
+/// the MySQL client/server protocol documentation (Protocol::HandshakeV10).
+pub fn identify(raw: [u8]) -> Service {
+    let line = first_line(raw)
+    let s = Service { name: "unknown", product: "", version: "", banner: printable(trimmed(raw)), confidence: 10u64 }
+    if line.starts_with("SSH-") {
+        s.name = "ssh"
+        s.confidence = 99u64
+        // SSH-protoversion-softwareversion SP comments
+        let after = line[4u64..line.len()].clone()
+        let (_, rest) = cut(after, "-")
+        let (software, _) = cut(rest, " ")
+        let (product, version) = cut(software, "_")
+        s.product = product
+        s.version = version
+    } else if line.starts_with("RFB ") {
+        s.name = "vnc"
+        s.confidence = 99u64
+    } else if line.starts_with("220") {
+        if line.contains("SMTP") { s.name = "smtp"; s.confidence = 95u64 }
+        else if line.contains("FTP") { s.name = "ftp"; s.confidence = 95u64 }
+        else { s.confidence = 30u64 }
+    } else if line.starts_with("+OK") {
+        s.name = "pop3"
+        s.confidence = 90u64
+    } else if line.starts_with("* OK") || line.starts_with("* PREAUTH") {
+        s.name = "imap"
+        s.confidence = 95u64
+    } else if raw.len() > 6u64 && raw[3u64] == 0u8 && raw[4u64] == 10u8 && raw[5u64] >= 48u8 && raw[5u64] <= 57u8 {
+        // Three bytes of length, sequence 0, protocol 10, then the version ended by a NUL.
+        let end: u64 = 5u64
+        while end < raw.len() && raw[end] != 0u8 { end = end + 1u64 }
+        s.name = "mysql"
+        s.version = printable(raw[5u64..end])
+        s.confidence = 95u64
+    }
+    s
+}
+
+pub fn Service.json(s: Service) -> str {
+    let out = "{\"name\":${json_str(s.name)}"
+    if s.product.len() > 0u64 { out.push(",\"product\":${json_str(s.product)}") }
+    if s.version.len() > 0u64 { out.push(",\"version\":${json_str(s.version)}") }
+    out.push(",\"banner\":${json_str(s.banner)},\"confidence\":0.${s.confidence},\"method\":\"banner\"}")
+    out
+}

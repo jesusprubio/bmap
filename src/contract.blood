@@ -1,0 +1,31 @@
+namespace bmap
+
+priv fn platform() -> str {
+    match std.os.target() { .Linux => "linux", .MacOs => "macos", .Windows => "windows", .Wasm => "wasm" }
+}
+
+/// What `describe`, `schema`, `version`, `techniques` and `payloads` print: one line of JSON.
+pub fn document(o: Options) -> str fails { Refusal } {
+    let name: Option<str> = if o.operands.len() > 0u64 { .Some(o.operands[0u64].clone()) } else { .None }
+    if o.operands.len() > 1u64 || (name is .Some(_) && o.command != "schema" && o.command != "payloads") {
+        fail usage("${o.command} got an unexpected argument ${o.operands[o.operands.len() - 1u64]}", DESCRIBE_HINT)
+    }
+    let text = if o.command == "version" {
+        "{\"v\":1,\"version\":${json_str(VERSION)},\"schema\":1,\"platform\":${json_str(platform())}}"
+    } else if o.command == "techniques" {
+        "{\"v\":1,\"platform\":${json_str(platform())},\"techniques\":$TECHNIQUES_JSON}"
+    } else if o.command == "schema" {
+        match name {
+            .None => SCHEMA_JSON.clone(),
+            .Some(kind) => schema_json(kind) ?? { fail usage("unknown event type $kind", "Run `bmap schema` to see every event type.") },
+        }
+    } else if o.command == "payloads" {
+        match name {
+            .None => PAYLOADS_JSON.clone(),
+            .Some(p) => payload_json(p) ?? { fail usage("unknown built-in payload $p", "Run `bmap payloads` to list them.") },
+        }
+    } else {
+        DESCRIBE_JSON.clone()
+    }
+    "$text\n"
+}

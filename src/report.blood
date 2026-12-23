@@ -1,0 +1,58 @@
+namespace bmap
+
+/// Where events go: NDJSON lines, or a text line per event with `--human`.
+pub struct Reporter { human: bool, fields: Vec<str> }
+
+pub fn write_text(text: str) -> bool needs { std.sys.Stdio } {
+    let r = try std.sys.Stdio.write_out(std.bytes.of_str(text))
+    r is .Ok(_)
+}
+
+/// Writes one event. False when nobody reads the output any more.
+pub fn Reporter.emit(r: Reporter, e: Event) -> bool needs { std.sys.Stdio } {
+    if r.human { return write_text(human_line(e)) }
+    // --fields trims results only: an error without its message would be useless.
+    let kind = e.plain("type")
+    write_text(if kind == "host" || kind == "port" { e.line(r.fields) } else { e.line([]) })
+}
+
+priv fn pad(s: str, width: u64) -> str {
+    let out = s.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+/// The value of `key` without JSON quotes, or an empty text.
+priv fn Event.plain(e: Event, key: str) -> str {
+    for i in 0..e.keys.len() {
+        if e.keys[i] == key {
+            let v = e.vals[i].clone()
+            if v.starts_with("\"") { return v[1u64..v.len() - 1u64].clone() }
+            return v
+        }
+    }
+    ""
+}
+
+/// `e` as text for people. It carries the same fields as the JSON.
+pub fn human_line(e: Event) -> str {
+    let kind = e.plain("type")
+    let out = ""
+    if kind == "port" {
+        out = "${pad(e.plain("host"), 24u64)} ${pad("${e.plain("port")}/${e.plain("proto")}", 10u64)} ${pad(e.plain("state"), 9u64)} ${e.plain("reason")}"
+        for k in ["technique", "rtt_ms", "service"] { let v = e.plain(k); if v.len() > 0u64 { out.push(" $k=$v") } }
+    } else if kind == "error" {
+        out = "error ${e.plain("code")}: ${e.plain("message")}"
+        for k in ["host", "port", "technique"] { let v = e.plain(k); if v.len() > 0u64 { out.push(" $k=$v") } }
+        let hint = e.plain("hint")
+        if hint.len() > 0u64 { out.push("\n  hint: $hint") }
+    } else {
+        out = kind.clone()
+        for i in 0..e.keys.len() {
+            let k = e.keys[i].clone()
+            if k != "v" && k != "type" { out.push(" $k=${e.plain(k)}") }
+        }
+    }
+    out.push("\n")
+    out
+}
