@@ -195,9 +195,7 @@
           "kind": {
             "enum": [
               "port-scan",
-              "discovery",
-              "wifi",
-              "bluetooth"
+              "discovery"
             ]
           },
           "privileged": {
