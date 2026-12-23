@@ -14,7 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: grep -qxF "    version: \"${GITHUB_REF_NAME#v}\"" package.blood
+      - run: |
+          grep -qxF "    version: \"${GITHUB_REF_NAME#v}\"" package.blood
 
   build:
     needs: version

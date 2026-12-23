@@ -1,11 +1,30 @@
 # bmap
 
-**The first network mapper built for (and by) AI agents.** IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
+**The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: design phase.** The Blood compiler is not public yet. Code and CI builds come when it ships.
-> The design lives in [`docs/DESIGN.md`](docs/DESIGN.md).
+> **Status: v0.1.0 in development, not released yet.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+
+## Try it
+
+Every pull request and every push to `main` builds binaries: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+
+```console
+$ bmap scan 192.0.2.10 --ports 22,80 --only all
+{"v":1,"type":"start","targets":1,"ports":2,"ts":"2026-12-23T12:10:57.606Z","techniques":["tcp-connect:80,443","connect"],"args":["scan","192.0.2.10","--ports","22,80","--only","all"]}
+{"v":1,"type":"host","host":"192.0.2.10","ip":"192.0.2.10","state":"up","technique":"tcp-connect:80,443","reason":"connect-refused"}
+{"v":1,"type":"port","host":"192.0.2.10","port":80,"proto":"tcp","state":"closed","technique":"connect","reason":"connect-refused","rtt_ms":12}
+{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open","technique":"connect","reason":"connect-ok","rtt_ms":12,"service":{"name":"ssh","product":"OpenSSH","version":"9.6p1","banner":"SSH-2.0-OpenSSH_9.6p1 Ubuntu-3","confidence":0.99,"method":"banner"}}
+{"v":1,"type":"summary","open":1,"closed":1,"filtered":0,"hosts_up":1,"duration_ms":58,"partial":false,"exit":0}
+```
+
+```console
+$ bmap discover 192.168.1.0/24              # which hosts are up
+$ bmap scan 10.0.0.0/24 -p all --budget 5m  # stops cleanly after five minutes
+$ cat hosts.txt | bmap scan - --human       # text for people
+$ bmap describe                             # the whole CLI as JSON
+```
 
 ## Why "for agents"?
 
@@ -22,28 +41,22 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer or medium (port scanners, ARP scanners, SIP scanners, Wi-Fi and Bluetooth tools) | One tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
-| UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
+| Coverage | One tool per layer or medium (port scanners, ARP scanners, SIP scanners, Wi-Fi and Bluetooth tools) | Planned: one tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
+| UDP probes | Fixed probe lists | Planned: the agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
-| AI on the network | Not detected | `--detect agents`: finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
+| AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
 
-## Example (target interface)
+## Platforms
 
-```console
-$ bmap scan 192.0.2.10 --ports top100
-{"v":1,"type":"start","targets":1,"ports":100,"ts":"2026-12-17T10:00:00Z"}
-{"v":1,"type":"port","host":"192.0.2.10","port":22,"proto":"tcp","state":"open","service":{"name":"ssh","product":"OpenSSH","version":"9.6","confidence":0.98,"method":"banner"},"technique":"connect","reason":"connect-ok","rtt_ms":12}
-{"v":1,"type":"port","host":"192.0.2.10","port":443,"proto":"tcp","state":"open","service":{"name":"https","tls":{"version":"1.3","cn":"example.org"},"confidence":0.95,"method":"probe"},"technique":"connect","reason":"connect-ok","rtt_ms":14}
-{"v":1,"type":"summary","open":2,"closed":97,"filtered":1,"duration_ms":842,"partial":false,"exit":0}
-```
+| Platform | State |
+|---|---|
+| Linux x86_64 and arm64 | Static binary, no dependencies. Every test case runs in CI |
+| macOS arm64 | Built and tested in CI |
+| Android / Termux arm64 | Built in CI, not tested on a device yet |
+| macOS x86_64 | Not available: compiler 0.0.19 fails to generate code for it |
+| Windows | Not available: there is no Blood compiler binary for Windows yet |
 
-## Platforms (target)
-
-macOS (arm64, x86_64), Linux (x86_64, arm64), Windows (x86_64), and Android/Termux (arm64). Final support depends on the platforms the Blood compiler supports. Techniques that need raw packets or a monitor-mode Wi-Fi adapter need privileges, and some wireless features are Linux-only; `bmap techniques` lists what is available on each machine. See [`docs/DESIGN.md`](docs/DESIGN.md#6-techniques-by-layer).
-
-## Builds
-
-GitHub Actions will build binaries for every pull request (downloadable artifacts for testing changes), every `v*` tag, and every release (binaries and `SHA256SUMS` attached).
+Nothing in v0.1.0 needs root. `bmap techniques` lists what each version can do.
 
 ## Built by agents
 
@@ -51,4 +64,4 @@ bmap is written by AI coding agents, with a human deciding the direction and rev
 
 ## Responsible use
 
-Only scan systems you own or are authorized to test. bmap refuses public ranges larger than `/24` unless you pass `--i-have-authorization`.
+Only scan systems you own or are authorized to test. bmap refuses public ranges larger than `/24` unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.

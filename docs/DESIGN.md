@@ -35,19 +35,22 @@ Every decision is checked against one question: *can an agent use it correctly o
 
 ### Main `scan` flags
 
+This section describes the full design. `bmap describe` says what the installed version accepts; the rest is refused with `E_UNSUPPORTED` or `E_USAGE`, never ignored.
+
 - Targets: IP, CIDR, hostname, or ranges (`10.0.0.1-20`). `-` reads from stdin.
-- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default), `top1000`, `all`. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`).
+- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default, our own list), `all`; `top1000` once we have our own measurements. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`).
 - `--technique` / `-t`: one or more port scan techniques (section 6.3). Default `connect`, plus `udp` when UDP ports are given.
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
-- `--timeout <ms>` (default 1500), `--concurrency <n>` (default 256), `--rate <pps>`.
+- `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
+- `--exclude <targets>`, `--exclude-ports <ports>`.
 - `--detect none|banner|full|agents` (default `banner`).
 - `--payload [<port-spec>=]<payload>`: what to send to UDP ports (and to TCP ports after connecting). Repeatable. See section 6.5.
 - `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
 - `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
-- `--fields host,port,service.name`: projects fields to save tokens.
+- `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
-- `--budget <s>`: hard time limit. When it runs out, emit a `summary` with `"partial":true`.
-- `--human`: human-readable table.
+- `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. SIGINT and SIGTERM also end with a partial summary.
+- `--human`: text for people, with the same information.
 
 ## 3. Events (schema v1)
 
@@ -76,7 +79,7 @@ The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.sche
 | 1 | Completed with partial errors (some hosts unreachable) |
 | 2 | Invalid usage (flags or targets) |
 | 3 | Out of scope or refused for safety |
-| 4 | Budget exhausted (partial results) |
+| 4 | Stopped early by the budget, SIGINT or SIGTERM (partial results) |
 | 5 | Internal error |
 | 6 | Technique not available (missing privileges or unsupported platform) |
 
@@ -91,8 +94,8 @@ Error codes (`error.code`):
 | `E_UNREACHABLE` | Host or network unreachable |
 | `E_BUDGET` | Time budget exhausted |
 | `E_PRIVILEGE` | The technique needs privileges the process does not have (root, `CAP_NET_RAW`, Npcap) |
-| `E_UNSUPPORTED` | The technique is not available on this platform |
-| `E_INTERNAL` | Bug in bmap |
+| `E_UNSUPPORTED` | Not available in this version or on this platform |
+| `E_INTERNAL` | A probe could not be sent (for example, out of sockets), or a bug in bmap |
 
 ## 5. Service detection order
 
@@ -155,6 +158,11 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `ip-proto` | Which IP protocols (TCP, UDP, ICMP, GRE, ESP…) the host supports | Yes |
 
 \** Without privileges, `udp` still works, but it can only tell "ICMP unreachable" apart on platforms that report it to the socket (Linux `IP_RECVERR`, Windows `WSAECONNRESET`). Elsewhere a missing reply is reported as `open|filtered`.
+
+How `connect` treats the less obvious answers:
+
+- "Host unreachable" for one port of a host that answers on another is a firewall: the port is `filtered` with `icmp-host-unreachable`. If the host never answers, it is one `E_UNREACHABLE` error for the host.
+- When a machine scans itself, a socket can connect to itself if its own port happens to be the target port. bmap notices it and asks again, so it is not reported as open.
 
 ### 6.4 Application layer (service detection)
 
@@ -289,32 +297,30 @@ Added fields in the `port` event:
 
 ```
 src/
-  main.blood        CLI, argument parsing, exit codes
-  targets.blood     Target expansion (CIDR, ranges, DNS)        needs { Net }
-  engine.blood      Scheduler, rate limiting, retries, budget   needs { Clock, Tasks }
-  privs.blood       Detects which techniques are usable         needs { Net }
-  l2/               arp, ndp, arp-cache, dhcp                   needs { Net }
-  l3/               icmp-*, ip-proto                            needs { Net, Clock }
-  l4/               connect, udp, syn/fin/null/xmas/ack/…,
-                    idle, sctp-*                                needs { Net, Clock }
-  local/            mdns, ssdp, llmnr, nbns, ws-discovery       needs { Net, Clock }
-  app/              http, tls, sip, dns, snmp, ntp, ssh, smb,
-                    rdp, mail, db, iot, rtsp, signatures        needs { Net, Clock }
-  app/ai.blood      MCP, A2A, model servers, vector DBs         needs { Net, Clock }
-  wifi/             wifi-scan, wifi-beacons, wifi-clients       needs { Net, Clock }
-  bt/               ble-scan, bt-inquiry, ble-gatt, bt-sdp      needs { Net, Clock }
-  payloads.blood    --payload parsing, placeholders, built-in library
-  output.blood      NDJSON / human / field projection
-  schema.blood      JSON Schema and describe
+  main.blood        Entry point, target preparation, refusals
+  cli.blood         Argument parsing
+  targets.blood     Targets as address ranges, never expanded    no effects
+  scope.blood       Allowlists and the public range limit        no effects
+  ports.blood       Port lists (ports_data.blood: our top100)    no effects
+  techniques.blood  Technique names and what is implemented      no effects
+  engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
+  scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
+  banner.blood      Identifies a service by what it says first   no effects
+  report.blood      NDJSON, human text, field projection         needs { Stdio }
+  contract.blood    describe, schema, techniques, payloads       no effects
+  generated.blood   The contract files, embedded by scripts/embed.py
 ```
 
-Blood's effect system makes the capabilities auditable: `output.blood` cannot open sockets, and no module touches the filesystem.
+Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, UDP, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
+
+
+Blood's effect system makes the capabilities auditable: `report.blood` cannot open sockets, and `package.blood` does not grant filesystem access to any module.
 
 ## 9. Safety
 
-- Refuses public ranges larger than `/24` without `--i-have-authorization`.
-- `--scope <file|cidr>`: an allowlist; anything outside it is rejected with `E_SCOPE`.
-- Default rate limit that is conservative, so it does not saturate networks.
+- Refuses more than a `/24` of public addresses without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
+- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by the address they resolve to. An allowlist bmap cannot read refuses everything.
+- Default rate limit of 1000 probes per second, so it does not saturate networks.
 - Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
 - Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.
 - No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
@@ -340,37 +346,38 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in the script (`E_INTERNAL` and exit 5: no input should cause them).
 4. A file under `tests/` is not a known kind.
 
-Once the compiler exists, the same gate also requires:
+5. `data/describe.json`, the parser and the schema do not list the same flags, commands, exit codes and error codes, or a flag appears in no case.
+6. `src/generated.blood` is not what the contract files produce.
 
-5. Every case passes against the real binary on every platform whose `requires` it meets (the lab runs in CI on Linux).
-6. Every line the binary prints in the cases and the end-to-end lab validates against the schema.
-7. Every flag in `bmap describe` appears in at least one case.
-8. Each module's Blood effects (`needs { … }`) match section 8; a module gaining an effect fails the build until the design is updated.
+**The runner** (`scripts/run_cases.py`) runs every case against the real binary on every platform, and validates each printed line against the schema. `scripts/lab.sh` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
+
+Still to do: check each module's effects (`needs { … }`) against section 8 automatically.
 
 **Rules for agents** (also in `CLAUDE.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
 
 ## 11. CI / Releases
 
-GitHub Actions workflows, to be added when the compiler is published:
+- **`ci.yml`** (every PR and push): the gate, then `build.yml`.
+- **`build.yml`**: check, lint, unit tests, build, cases, and one downloadable artifact per platform.
+- **`release.yml`** (tags `v*`): the same builds, attached to the GitHub release with `SHA256SUMS`. The tag must match the version in `package.blood`.
 
-- **`ci.yml`** (every PR and push to `main`): build matrix plus tests. Binaries are uploaded as artifacts so the change can be tested.
-- **`release.yml`** (tags `v*` and published releases): builds, `SHA256SUMS`, and binaries attached to the release.
+| Target | Runner | State |
+|---|---|---|
+| linux-x86_64 (static, musl) | `ubuntu-latest` | Built, all cases |
+| linux-arm64 (static, musl) | `ubuntu-24.04-arm` | Built, all cases |
+| macos-arm64 | `macos-latest` | Built, all cases but the lab ones |
+| android-arm64 (Termux) | `ubuntu-latest` with the NDK | Built, not run |
+| macos-x86_64 | | Compiler 0.0.19 fails ("unsupported relocation with subtraction expression") |
+| windows-x86_64 | | No compiler binary yet |
 
-| Target | Runner |
-|---|---|
-| linux-x86_64 | `ubuntu-latest` |
-| linux-arm64 | `ubuntu-24.04-arm` |
-| macos-arm64 | `macos-latest` |
-| macos-x86_64 | `macos-13` |
-| windows-x86_64 | `windows-latest` |
-| android-arm64 (Termux) | Cross-compile or native build in Termux (depends on the compiler) |
+Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3 or Armv8.2.
 
 ## 12. Roadmap
 
 Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
-- **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `describe`/`schema`/`techniques`, CI on every platform.
-- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `--fields`, `--budget`.
+- **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
+- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH).
 - **v0.3.0**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
 - **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
 - **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
@@ -378,10 +385,9 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 ## 13. Open questions (depend on the compiler)
 
-- Socket API and timeouts in Blood's stdlib.
-- **Raw sockets and packet capture** (main risk): does a zero-`unsafe` stdlib expose `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
+- **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
 - Unprivileged ICMP sockets and `IP_RECVERR` for UDP scanning without root.
-- Concurrency model (`Tasks`: work stealing? async?).
-- Cross-compilation targets (Android/Termux, Intel macOS, musl).
+- Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
+- Intel macOS and Windows builds, blocked on the compiler (section 11).
 - TLS: is there a pure-Blood implementation, or do we parse only the ServerHello and certificate?
