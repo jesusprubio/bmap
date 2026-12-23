@@ -15,4 +15,5 @@ The README above says what bmap is, what works and how to build it. This file on
 - Before writing Blood, read its skill: `~/.blood/toolchains/v0.0.19/share/skill/SKILL.md` (installed with the compiler), and `blood guide <topic>`. Do not guess the syntax. The compiler version is pinned in `package.blood`.
 - `src/generated.blood` comes from `schema/`, `data/` and `package.blood`. Edit those and run `python3 scripts/embed.py`.
 - Before every push, run `scripts/verify.sh` and push only if it ends with `verified`. It checks, lints and tests the code, runs the gate (`scripts/check.py`), builds, and runs the literal cases (as root on Linux, inside the test lab too).
+- Agents only create tags, and only when asked. Never create, edit or publish a GitHub release, by hand or from a workflow: the maintainer does it.
 - Do not add a `CLAUDE.md` or `CLAUDE.local.md`: Claude Code would read it instead of this file.

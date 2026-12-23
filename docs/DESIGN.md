@@ -366,7 +366,7 @@ Still to do: check each module's effects (`needs { … }`) against section 8 aut
 
 - **`ci.yml`** (every PR and push): the gate, then `build.yml`.
 - **`build.yml`**: check, lint, unit tests, build, cases, and one downloadable artifact per platform.
-- **`release.yml`** (tags `v*`): the same builds, attached to the GitHub release with `SHA256SUMS`. The tag must match the version in `package.blood`.
+- **`release.yml`** (tags `v*` and published releases): a tag runs the same builds and tests. A person publishes the release by hand, and the workflow then attaches the binaries and `SHA256SUMS` to it; it never creates one. The tag must match the version in `package.blood`.
 
 | Target | Runner | State |
 |---|---|---|

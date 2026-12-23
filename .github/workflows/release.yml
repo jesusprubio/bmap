@@ -1,9 +1,12 @@
-# Publishes the binaries of every v* tag, also when the tag comes from a release made by hand.
+# A v* tag builds and tests the binaries. A person publishes the release by hand, and that
+# attaches them to it. This workflow never creates a release.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -21,7 +24,9 @@ jobs:
     needs: version
     uses: ./.github/workflows/build.yml
 
-  publish:
+  attach:
+    name: Attach the binaries to the release
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -36,7 +41,4 @@ jobs:
           path: dist
       - run: sha256sum -c SHA256SUMS
         working-directory: dist
-      - name: Publish
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+      - run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
