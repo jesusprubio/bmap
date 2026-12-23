@@ -348,14 +348,6 @@
       "description": "Which IP protocols the host supports."
     },
     {
-      "name": "idle",
-      "kind": "port-scan",
-      "privileged": true,
-      "available": false,
-      "since": "0.6.0",
-      "description": "Infers the state through a third host."
-    },
-    {
       "name": "sctp-init",
       "kind": "port-scan",
       "privileged": true,

@@ -14,9 +14,9 @@ Every decision is checked against one question: *can an agent use it correctly o
 6. **Deterministic and non-interactive.** No prompts and no TTY output. The plan of a run (which probes, and in which order they are handed to the workers) depends only on the arguments. Events are printed as probes finish (principle 5), so their order is only reproducible with `--concurrency 1`.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
-9. **Least privilege.** The techniques that work today need no root (TCP connect, UDP, and pings on most systems, see section 6.1), and application probes will not either, so they work in Termux and in containers. Raw-packet techniques (ARP, NDP, SYN…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary never touches the filesystem.
+9. **Least privilege.** Everything that works today runs without root (pings, on most systems: see section 6.1), so it works in Termux and in containers. Application probes will too. Raw-packet techniques (ARP, NDP, SYN…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary never touches the filesystem.
 10. **Traditional techniques, agent-friendly output.** bmap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
-11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
+11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. There is no intrusive mode: bmap identifies what answers, and leaves enumeration to specific tools (section 6.6).
 
 ## 2. Commands
 
@@ -51,7 +51,6 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 - `--detect none|banner|full|agents` (default `banner`). `full` and `agents` are planned.
 - `--payload [<port-spec>=]<payload>`: what to send to UDP ports (later also to TCP ports after connecting; until then `T:` is refused). Repeatable. See section 6.5.
 - `--show-response`: (planned) adds the first bytes of each reply (`response`, hex) to the `port` event.
-- `--intrusive`: (planned) allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
 - `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). It counts from the start, so it covers name lookups and banners too. When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. One exception: the system resolver cannot be interrupted, so a lookup in progress ends first; with `--resolver` the limit is exact. SIGINT and SIGTERM also end with a partial summary.
@@ -101,12 +100,12 @@ Error codes (`error.code`):
 
 ## 5. Service detection order
 
-1. **Passive banner**: read up to N bytes after connecting (SSH, FTP, SMTP, POP3, IMAP, MySQL, Redis…).
-2. **Active probes**: small built-in table of probes (HTTP `HEAD /`, TLS ClientHello, Redis `PING`, Memcached `version`, …), tried in order of likelihood for the port.
+Today only step 1 exists; the rest is planned for v0.3.0. Section 6.4 lists the protocols and probes.
+
+1. **Passive banner**: read what the service says first (SSH, FTP, SMTP, POP3, IMAP, MySQL…).
+2. **Active probes**: a small built-in table, tried in order of likelihood for the port.
 3. **TLS**: version, CN/SAN, and ALPN. Inside TLS, apply HTTP detection again.
 4. **Fallback**: guess from the well-known port, with low `confidence` and `method:"port-guess"`.
-
-Section 6.4 lists the protocols and probes.
 
 ## 6. Techniques by layer
 
@@ -155,7 +154,6 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `maimon` | FIN+ACK; some BSD systems drop it when the port is open | Yes |
 | `ack` | Maps firewall rules: RST = `unfiltered`, no reply = `filtered`. Does not tell open from closed | Yes |
 | `window` | Like `ack`, but reads the TCP window of the RST to tell open from closed on some systems | Yes |
-| `idle` | Idle/zombie scan: infers the state through the IP ID of a third host. Requires `--intrusive` and `--zombie <host>` | Yes |
 | `udp` | Empty datagram, or the protocol payload when known (DNS, SNMP, NTP, SIP…). Reply = open, ICMP unreachable = closed, nothing = `open|filtered` | No** |
 | `sctp-init` | SCTP INIT: INIT-ACK = open, ABORT = closed | Yes |
 | `sctp-cookie-echo` | SCTP COOKIE ECHO: no reply = `open|filtered`, ABORT = closed | Yes |
@@ -179,26 +177,26 @@ How `connect` treats the less obvious answers:
 
 ### 6.4 Application layer (service detection)
 
-After a port is found open, bmap identifies the service with a passive banner, protocol probes, or both. The goal is to identify and fingerprint. Enumerating more of what is there requires `--intrusive`; nothing goes beyond mapping (principle 11).
+After a port is found open, bmap identifies the service with a passive banner, protocol probes, or both. It identifies and fingerprints, and stops there (principle 11).
 
-| Protocol | Default probe | Extra fields | With `--intrusive` |
-|---|---|---|---|
-| HTTP/HTTPS | `GET /` (and `HEAD`), follows no redirects off-target | `http{status,server,title,powered_by,redirect}` | Common paths (`/robots.txt`, `/.well-known/*`, admin panels) |
-| TLS (any port) | ClientHello, reads the certificate | `tls{version,cn,san,alpn,issuer,not_after}` | Supported versions and cipher suites |
-| SIP (UDP/TCP 5060, TLS 5061) | `OPTIONS` | `sip{user_agent,server,allow,methods}` | Extension enumeration (`REGISTER`/`INVITE` with no call), like classic SIP auditing tools |
-| DNS (53) | `version.bind` CHAOS, query for `.` | `dns{version,recursion}` | Zone transfer attempt (`AXFR`) |
-| SNMP (161/udp) | SNMPv3 engine ID discovery (no credentials) | `snmp{version,engine_id}` | — |
-| NTP (123/udp) | `version` mode 3 query | `ntp{stratum,version}` | — |
-| SSH | Banner | `ssh{version,kex,hostkey_types}` | — |
-| SMB/NetBIOS (445/139) | Negotiate | `smb{dialects,signing,os}` | — |
-| RDP (3389) | `X.224` connection request | `rdp{nla,tls}` | — |
-| FTP/SMTP/POP3/IMAP | Banner plus `FEAT`/`EHLO`/`CAPA` | `capabilities` | — |
-| MySQL/PostgreSQL/Redis/MongoDB/Memcached | Handshake or `PING`/`version` | `version`, `auth` | — |
-| MQTT / CoAP / Modbus / BACnet | CONNECT / `GET /.well-known/core` / read device ID / Who-Is | Device info | — |
-| RTSP | `OPTIONS` | `rtsp{server,methods}` | — |
-| AI services | See section 7 | `ai{…}` | — |
+| Protocol | Probe | Extra fields |
+|---|---|---|
+| HTTP/HTTPS | `GET /`, follows no redirects off-target | `http{status,server,title,powered_by,redirect}` |
+| TLS (any port) | ClientHello, reads the certificate | `tls{version,cn,san,alpn,issuer,not_after}` |
+| SIP (UDP/TCP 5060, TLS 5061) | `OPTIONS` | `sip{user_agent,server,allow,methods}` |
+| DNS (53) | `version.bind` CHAOS, query for `.` | `dns{version,recursion}` |
+| SNMP (161/udp) | SNMPv3 engine ID discovery (no credentials) | `snmp{version,engine_id}` |
+| NTP (123/udp) | `version` mode 3 query | `ntp{stratum,version}` |
+| SSH | Banner | `ssh{version,kex,hostkey_types}` |
+| SMB/NetBIOS (445/139) | Negotiate | `smb{dialects,signing,os}` |
+| RDP (3389) | `X.224` connection request | `rdp{nla,tls}` |
+| FTP/SMTP/POP3/IMAP | Banner plus `FEAT`/`EHLO`/`CAPA` | `capabilities` |
+| MySQL/PostgreSQL/Redis/MongoDB/Memcached | Handshake or `PING`/`version` | `version`, `auth` |
+| MQTT / CoAP / Modbus / BACnet | CONNECT / `GET /.well-known/core` / read device ID / Who-Is | Device info |
+| RTSP | `OPTIONS` | `rtsp{server,methods}` |
+| AI services | See section 7 | `ai{…}` |
 
-Today only banners are read, by the rules in `src/banner.blood`. Active probes and their signatures are planned, in a data file embedded at compile time, readable and easy to extend.
+The rules for banners are in `src/banner.blood`. Probes and their signatures will live in a data file embedded at compile time, readable and easy to extend.
 
 ### 6.5 Custom payloads
 
@@ -267,8 +265,9 @@ bmap maps IP networks. A technique belongs here when its targets are IP addresse
 - **Wi-Fi access points** (`wifi-scan`) are not planned before 1.0. After that they may come back for Linux only, where the kernel answers over netlink (`nl80211`). Other systems would refuse with `E_UNSUPPORTED`.
 - **Wi-Fi monitor mode** (`wifi-beacons`, `wifi-clients`) is out. It needs special adapters, and it captures devices that nobody authorized bmap to map.
 - **Bluetooth** (Classic and Low Energy) is out. It has no IP targets, macOS only offers it through a system framework, and CI has no radio to test it.
+- **Intrusive techniques** are out: the idle (zombie) scan, SIP extension enumeration, HTTP path enumeration, DNS zone transfers, and trying every TLS version and cipher suite. They abuse a third host or insist on one service until it tells more than it should. Specific tools do that.
 
-`bmap wifi` and `bmap bt` are unknown commands (`E_USAGE`). Early versions listed them, their techniques and their events as planned, but none ever implemented them, so removing them did not change the schema version.
+What is out of scope is unknown to the CLI (`E_USAGE`), not planned (`E_UNSUPPORTED`).
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
@@ -302,6 +301,7 @@ Added fields in the `port` event:
 src/
   main.blood        Entry point, target preparation, refusals
   cli.blood         Argument parsing
+  refusal.blood     Typed errors: code, message and hint         no effects
   address.blood     IPv4 and IPv6 addresses and ranges as numbers  no effects
   targets.blood     Targets as address ranges, never expanded    no effects
   scope.blood       Allowlists and the public range limit        no effects
@@ -315,9 +315,12 @@ src/
   dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
   scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
   banner.blood      Identifies a service by what it says first   no effects
+  out.blood         One NDJSON event as ordered JSON fields      no effects
   report.blood      NDJSON, human text, field projection         needs { Stdio }
   contract.blood    describe, schema, techniques, payloads       no effects
   generated.blood   The contract files, embedded by scripts/embed.py
+  commit.blood      The commit of the build, written by CI
+  bmap_tests.blood  Unit tests
 ```
 
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery).
@@ -331,7 +334,7 @@ Blood's effect system makes the capabilities auditable: `report.blood` cannot op
 - Refuses more than 256 public addresses, an IPv4 `/24` or an IPv6 `/120`, without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
 - `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist that is empty or that bmap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
-- Intrusive techniques (enumeration, `idle`, zone transfers) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
+- No intrusive mode (section 6.6), no credential guessing and no logins.
 - `--redact` (planned) hashes MAC addresses so the output can be shared without personal data.
 - No evasion features (decoys, spoofed sources, fragmentation tricks): bmap is meant for authorized assessments, not for hiding.
 - `BMAP_SCOPE` (environment variable) lets the operator set the scope ahead of time. When it is set, flags can only narrow it, never widen it.
@@ -355,7 +358,6 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 2. A case's expected events are not complete, valid events, or it does not end with exactly one `summary` whose exit code matches.
 3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in the script (`E_INTERNAL` and exit 5: no input should cause them).
 4. A file under `tests/` is not a known kind.
-
 5. `data/describe.json`, the parser and the schema do not list the same flags, commands, exit codes and error codes, `describe` is not valid against its schema (a flag without a description is not), or a flag appears in no case.
 6. `src/generated.blood` is not what the contract files produce.
 
@@ -365,7 +367,7 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 
 Still to do: check each module's effects (`needs { … }`) against section 8 automatically.
 
-**Rules for agents** (also in `AGENTS.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
+The rules for agents are in `AGENTS.md`.
 
 ## 11. CI / Releases
 
@@ -388,22 +390,16 @@ Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3
 
 ## 12. Roadmap
 
-Unprivileged techniques come first, because they work everywhere (Termux without root included). Everything up to v0.2.2 is released; v0.2.3 only fixed bugs.
+What each version already has is in the [releases](https://github.com/jesusprubio/bmap/releases), and `bmap describe` says it for the installed one. This is what comes next. The issues of each version are in its [milestone](https://github.com/jesusprubio/bmap/milestones).
 
-- **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
-- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads).
-- **v0.2.2**: `icmp-echo` discovery, IPv6 everywhere, `commit` in `version`, a schema for `describe`.
-- **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`, `ws-discovery`), `arp-cache`.
-- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`, `dhcp`, over IPv4 and IPv6.
-- **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
+- **v0.3.0, without root**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, `--detect agents`, local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`, `ws-discovery`) and `arp-cache`. It comes first because it works everywhere, Termux included.
+- **v0.4.0, raw packets**: `arp`, `ndp`, `icmp-timestamp`, `icmp-netmask`, `tcp-syn`, `tcp-ack`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto` and `dhcp`.
+- **v0.6.0, more coverage**: SCTP and more application protocols (FTP, SMTP, POP3, IMAP, SMB, RDP, databases, IoT and OT, RTSP).
 
-There is no v0.5.0: it was wireless, which is now out of scope (section 6.6).
+## 13. Open questions
 
-## 13. Open questions (depend on the compiler)
-
-- **Raw sockets and packet capture** (main risk): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So v0.4.0 does not depend on Blood on Linux. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
+- **Raw sockets and packet capture** (main risk of v0.4.0): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So v0.4.0 does not depend on Blood on Linux. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
-- Intel macOS builds, blocked on the compiler. Windows ones no longer are, but they need changes in bmap (section 11).
 - TLS: Blood has its own implementation, the package `pkg/tls`, but its authors call it unaudited and not for production. It speaks TLS 1.3 only, and its client has no option to accept a certificate that does not validate, which a mapper needs for self-signed ones. It also asks for the `.Fs` capability, which bmap does not have. Do we use it, only its certificate parser (`Cert.parse`), or our own parser for the ServerHello and the certificate? In TLS 1.3 the certificate is encrypted, so reading it needs the key exchange.
