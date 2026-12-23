@@ -4,11 +4,11 @@
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.1.0 in development, not released yet.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.1.0, the first release.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
 ## Try it
 
-Every pull request and every push to `main` builds binaries: open the run in the Actions tab and download the artifact for your platform. `sh install.sh` will install the latest release, once there is one: it checks the checksum, needs no root and works in Termux. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+`sh install.sh` installs the latest release: it checks the checksum and needs no root. In Termux it has not been tried on a device yet. The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
 
 ```console
 $ bmap scan 192.0.2.10 --ports 22,80 --only all
