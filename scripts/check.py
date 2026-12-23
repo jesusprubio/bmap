@@ -8,11 +8,11 @@ warning. It checks:
 1. Every JSON Schema in schema/v1/ is itself a valid schema.
 2. tests/fixtures/*.ndjson: every line is a valid event, except in
    invalid*.ndjson, where every line must be rejected.
-3. tests/cases/*.json: every case is valid, its name matches its file, its
+3. tests/cases/*.json and tests/integration/*.json: every case is valid, its name matches its file, its
    expected events are complete valid events, and it ends with exactly one
    summary whose exit code matches the expected one.
 4. Coverage: every error code and exit code in the schema is pinned down by
-   at least one case (except the ones listed in UNTESTABLE).
+   at least one case of tests/cases/ (except the ones listed in UNTESTABLE).
 5. README.md and docs/*.md: every line that starts with {"v": is a valid
    event (or a valid case), so the docs cannot drift from the schemas. The status in
    README.md names the version of package.blood.
@@ -115,7 +115,7 @@ for path in sorted((ROOT / "tests/fixtures").glob("*.ndjson")):
 # 3. Cases ----------------------------------------------------------------
 case_validator = Draft202012Validator(CASE)
 covered_errors, covered_exits, used_args = set(), set(), set()
-for path in sorted((ROOT / "tests/cases").glob("*.json")):
+for path in [p for folder in ("cases", "integration") for p in sorted((ROOT / "tests" / folder).glob("*.json"))]:
     before = failures
     case = json.loads(path.read_text())
     errors = list(case_validator.iter_errors(case))
@@ -125,9 +125,12 @@ for path in sorted((ROOT / "tests/cases").glob("*.json")):
         continue
     if case["name"] != path.stem:
         fail(rel(path), f"name {case['name']!r} does not match the file name")
-    used_args |= {a.split("=")[0] for a in case["args"]}
     expect = case["expect"]
-    covered_exits.add(expect["exit"])
+    # Integration cases run on one platform only, so they do not count as coverage.
+    counts = path.parent.name == "cases"
+    if counts:
+        used_args |= {a.split("=")[0] for a in case["args"]}
+        covered_exits.add(expect["exit"])
     if "json_file" in expect and not (ROOT / expect["json_file"]).is_file():
         fail(rel(path), f"no such file: {expect['json_file']}")
     if "events" not in expect:
@@ -140,7 +143,7 @@ for path in sorted((ROOT / "tests/cases").glob("*.json")):
         # --fields leaves out fields that the schema requires.
         for e in [] if projected and event.get("type") in ("host", "port") else event_errors(event)[:1]:
             fail(rel(path), f"events/{n}/{describe(e)}")
-        if event.get("type") == "error":
+        if counts and event.get("type") == "error":
             covered_errors.add(event.get("code"))
     summaries = [e for e in events if e.get("type") == "summary"]
     if len(summaries) != 1 or events[-1].get("type") != "summary":
@@ -228,13 +231,13 @@ if failures == before:
 
 # 7. No unknown files under tests/ ----------------------------------------
 before = failures
-KNOWN = [("fixtures", ".ndjson"), ("cases", ".json")]
+KNOWN = [("fixtures", ".ndjson"), ("cases", ".json"), ("integration", ".json")]
 for path in sorted((ROOT / "tests").rglob("*")):
     if path.is_dir():
         continue
     parts = path.relative_to(ROOT / "tests").parts
     if len(parts) != 2 or (parts[0], path.suffix) not in KNOWN:
-        fail(rel(path), "unknown file under tests/ (allowed: fixtures/*.ndjson, cases/*.json)")
+        fail(rel(path), "unknown file under tests/ (allowed: fixtures/*.ndjson, cases/*.json, integration/*.json)")
 if failures == before:
     ok("tests/ layout")
 
