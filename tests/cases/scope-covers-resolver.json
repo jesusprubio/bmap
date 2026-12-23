@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "name": "scope-covers-resolver",
+  "description": "A DNS server outside BMAP_SCOPE is refused, because it would receive packets.",
+  "args": [
+    "scan",
+    "10.0.0.5",
+    "--resolver",
+    "192.0.2.53"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "env": {
+    "BMAP_SCOPE": "10.0.0.0/8"
+  },
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "the DNS server 192.0.2.53:53 is outside BMAP_SCOPE (10.0.0.0/8)",
+        "hint": "BMAP_SCOPE is set by the operator; flags can only narrow it."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}

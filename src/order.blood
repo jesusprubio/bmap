@@ -1,0 +1,41 @@
+namespace bmap
+
+/// The order in which probes leave: every index below `total` exactly once, without keeping a
+/// list. `step` and `total` have no common factor.
+@derive(Copy)
+pub struct Order { total: u64, step: u64, offset: u64 }
+
+pub const MAX_SEED: u64 = 4294967295
+priv const MAX_STEP: u64 = 8388608
+
+priv fn gcd(a: u64, b: u64) -> u64 {
+    let x = a
+    let y = b
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    x
+}
+
+/// The finalizer of SplitMix64 (Steele, Lea and Flood, 2014), which spreads nearby seeds.
+@overflow(wrap)
+priv fn scramble(seed: u64) -> u64 {
+    let z: u64 = seed + 11400714819323198485
+    z = (z ^ (z >> 30)) * 13787848793156543929
+    z = (z ^ (z >> 27)) * 10723151780598845931
+    z ^ (z >> 31)
+}
+
+/// Seed 0 keeps the natural order. The product in [[Order.at]] cannot overflow: a scan has at
+/// most 2^24 hosts and 2^16 ports, and a step stays near 2^23.
+pub fn Order.new(total: u64, seed: u64) -> Order {
+    if seed == 0 || total < 2 { return Order { total, step: 1, offset: 0 } }
+    let h = scramble(seed)
+    let step = 1 + h % std.num.min(total, MAX_STEP)
+    while gcd(step, total) != 1 { step += 1 }
+    Order { total, step, offset: scramble(h) % total }
+}
+
+pub fn Order.at(o: Order, i: u64) -> u64 { (i * o.step + o.offset) % o.total }

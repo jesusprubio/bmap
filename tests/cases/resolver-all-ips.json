@@ -1,0 +1,91 @@
+{
+  "v": 1,
+  "name": "resolver-all-ips",
+  "description": "--all-ips scans every address of a name, and each result says which one.",
+  "args": [
+    "scan",
+    "two.lab",
+    "-p",
+    "80",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--resolver",
+    "127.0.0.1",
+    "--all-ips",
+    "--timeout",
+    "200ms",
+    "--retries",
+    "0"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 2,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "two.lab",
+          "-p",
+          "80",
+          "--discover",
+          "none",
+          "--only",
+          "all",
+          "--resolver",
+          "127.0.0.1",
+          "--all-ips",
+          "--timeout",
+          "200ms",
+          "--retries",
+          "0"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "two.lab",
+        "port": 80,
+        "proto": "tcp",
+        "technique": "connect",
+        "ip": "192.0.2.10",
+        "state": "closed",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "two.lab",
+        "port": 80,
+        "proto": "tcp",
+        "technique": "connect",
+        "ip": "192.0.2.77",
+        "state": "filtered",
+        "reason": "timeout"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 1,
+        "filtered": 1,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

@@ -49,14 +49,24 @@ priv fn allowlists(o: Options) -> Vec<Allow> needs { std.sys.Env } fails { Refus
 priv struct Prepared { hosts: Hosts, unresolved: Vec<Refusal> }
 
 /// Checks every target against the safety rules and turns it into addresses. Nothing is sent
-/// to a target here; hostnames go to the system resolver.
-priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+/// to a target here; hostnames go to the resolver.
+priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
     let tokens: Vec<str> = Vec.new()
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
     }
     if tokens.len() == 0 { fail usage("no targets on standard input", DESCRIBE_HINT) }
     let allow = allowlists(o)?
+    // A DNS server receives packets too, so the operator's allowlist covers it.
+    for a in allow {
+        if a.label != "BMAP_SCOPE" { continue }
+        for s in o.resolvers {
+            let end = try { s.find(":")? } catch { NotFound { .. } => s.len() }
+            let ip = parse_v4(s[0..end])
+            let span: Option<Span> = match ip { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
+            a.check("the DNS server $s", span)?
+        }
+    }
     let holes: Vec<Span> = Vec.new()
     let not_v6: Vec<str> = Vec.new()
     for x in o.exclude {
@@ -91,19 +101,17 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sy
                 named.push(("", ip.clone()))
             },
             Target.Name { host } => {
-                let looked = try std.sys.Dns.resolve(host)
+                let looked = try addresses(o, host)
                 let found: Vec<str> = match looked {
                     .Ok(list) => list,
-                    .Err(e) => { out.unresolved.push(unresolved(host, e)); Vec.new() },
+                    .Err(e) => { out.unresolved.push(e); Vec.new() },
                 }
-                if found.len() == 0 { continue }
-                // One address per name: the first IPv4 one, or the first of any kind.
-                let ip = found[0].clone()
-                for f in found { if parse_v4(f) is .Some(_) { ip = f.clone(); break } }
-                let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
-                for a in allow { a.check("$token ($ip)", span)? }
-                if span is .Some(s) { all.push(s); labels.push(token) }
-                named.push((host.clone(), ip))
+                for ip in found {
+                    let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
+                    for a in allow { a.check("$token ($ip)", span)? }
+                    if span is .Some(s) { all.push(s); labels.push(token.clone()) }
+                    named.push((host.clone(), ip.clone()))
+                }
             },
         }
     }
@@ -118,13 +126,50 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sy
     out
 }
 
-priv fn unresolved(host: str, e: std.sys.DnsError) -> Refusal {
-    let why = match e {
+/// The addresses to scan for `host`: IPv4 first, and only one without `--all-ips`.
+priv fn addresses(o: Options, host: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock, std.sys.Dns } fails { Refusal } {
+    let v4: Vec<str> = Vec.new()
+    let v6: Vec<str> = Vec.new()
+    if o.resolvers.len() > 0 {
+        let answered = false
+        let missing = false
+        for kind in [DNS_A, DNS_AAAA] {
+            if (kind == DNS_A && !o.ip4) || (kind == DNS_AAAA && !o.ip6) { continue }
+            match dns_lookup(o.resolvers, host, kind) {
+                Answer.Values { list } => {
+                    answered = true
+                    for ip in list { if kind == DNS_A { v4.push(ip.clone()) } else { v6.push(ip.clone()) } }
+                },
+                Answer.NoSuchName => { missing = true; break },
+                _ => (),
+            }
+        }
+        if missing { fail unresolved(host, "no such host") }
+        if !answered { fail unresolved(host, "the DNS server did not answer") }
+    } else {
+        let r = try std.sys.Dns.resolve(host)
+        match r {
+            .Ok(list) => { for ip in list { if parse_v4(ip) is .Some(_) { v4.push(ip.clone()) } else { v6.push(ip.clone()) } } },
+            .Err(e) => { fail unresolved(host, dns_reason(e)) },
+        }
+    }
+    let out: Vec<str> = Vec.new()
+    if o.ip4 { for ip in v4 { out.push(ip.clone()) } }
+    if o.ip6 { for ip in v6 { out.push(ip.clone()) } }
+    if out.len() == 0 { fail unresolved(host, "no address of the wanted IP version") }
+    if o.all_ips { out } else { [out[0].clone()] }
+}
+
+priv fn dns_reason(e: std.sys.DnsError) -> str {
+    match e {
         std.sys.DnsError.NotFound { .. } => "no such host",
         std.sys.DnsError.InvalidHost { .. } => "not a valid host name",
         std.sys.DnsError.TemporaryFailure { .. } => "the DNS server did not answer",
         _ => "the DNS server failed",
     }
+}
+
+priv fn unresolved(host: str, why: str) -> Refusal {
     Refusal {
         code: "E_RESOLVE",
         message: "$host: $why",
@@ -143,6 +188,8 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
     let discovery = discovery_ports(o.discover)?
     if o.command == "discover" && discovery.len() == 0 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
+    if o.rdns && o.resolvers.len() == 0 { fail usage("--rdns needs --resolver", "Name the DNS server to ask, for example --rdns --resolver 192.168.1.1") }
+    if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
     let p = prepare(o)?
     let interrupted = "cannot watch for signals"
     let w = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch { std.sys.IoError { .. } => { fail Refusal { code: "E_INTERNAL", message: interrupted, hint: "Report it as a bug." } } }

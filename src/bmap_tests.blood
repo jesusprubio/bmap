@@ -103,3 +103,69 @@ test "banners are identified" {
     assert identify([255, 0]).name == "unknown"
     assert identify([255, 0]).banner == "\\xff\\x00"
 }
+
+/// An answer to `host.lab` A: one CNAME to skip and two addresses, with a compressed name.
+priv fn sample_answer() -> Vec<u8> {
+    [
+        18, 52, 129, 128, 0, 1, 0, 3, 0, 0, 0, 0,
+        4, 104, 111, 115, 116, 3, 108, 97, 98, 0, 0, 1, 0, 1,
+        192, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 192, 12,
+        192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 10,
+        192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 11,
+    ]
+}
+
+test "DNS questions" {
+    let q = dns_query(4660, "host.lab.", DNS_A) ?? std.bytes.Bytes.new()
+    assert q.len() == 26
+    assert q.view_of()[12] == 4
+    assert dns_query(1, "a..b", DNS_A) is .None
+    assert reverse_name("192.0.2.10") == Option.Some("10.2.0.192.in-addr.arpa")
+    assert reverse_name("::1") is .None
+}
+
+test "DNS answers" {
+    let ok = dns_answer(sample_answer(), 4660, DNS_A)
+    assert (match ok { Answer.Values { list } => list.len() == 2 && list[1] == "192.0.2.11", _ => false })
+    assert dns_answer(sample_answer(), 4661, DNS_A) is .Foreign
+}
+
+priv fn count(a: Answer) -> u64 { match a { Answer.Values { list } => list.len(), _ => 0 } }
+
+test "a DNS answer cut anywhere never crashes" {
+    let raw = sample_answer()
+    for end in 0..raw.len() {
+        assert count(dns_answer(raw.view_of()[0..end], 4660, DNS_A)) < 2
+    }
+    // Every byte replaced by a pointer to itself, by the largest length, and by zero.
+    for i in 2..raw.len() {
+        for value in [192u8, 255, 63, 0] {
+            let bad = sample_answer()
+            bad[i] = value
+            assert count(dns_answer(bad, 4660, DNS_A)) <= 2
+            assert count(dns_answer(bad, 4660, DNS_PTR)) <= 3
+        }
+    }
+}
+
+test "a shuffled order visits every probe once" {
+    for total in [1u64, 2, 7, 100, 6400, 65535] {
+        let seed: u64 = 1
+        while seed < 6 {
+            let o = Order.new(total, seed)
+            let seen: Vec<bool> = Vec.new()
+            for _i in 0..total { seen.push(false) }
+            for i in 0..total {
+                let at = o.at(i)
+                assert !seen[at]
+                seen[at] = true
+            }
+            seed += 1
+        }
+    }
+    assert Order.new(100, 0).at(42) == 42
+    assert Order.new(100, 7).at(3) == Order.new(100, 7).at(3)
+    // The largest scan BMap accepts does not overflow.
+    let big: u64 = 16777216 * 65535
+    assert Order.new(big, MAX_SEED).at(big - 1) < big
+}
