@@ -1,29 +1,26 @@
 namespace bmap
 
-/// An inclusive range of IPv4 addresses, as integers.
-@derive(Copy)
-pub struct Span { lo: u64, hi: u64 }
-
 /// What one target token means before any name is resolved.
 pub enum Target {
-    V4 { span: Span },
-    /// `text` as typed, `ip` in the one spelling of RFC 5952, so equal addresses compare equal.
-    V6 { text: str, ip: str },
+    /// Addresses, on `zone` when it is not empty. `single` when the token is just one address.
+    Net { span: Span, zone: str, single: bool },
     Name { host: str },
 }
 
-/// Hosts that share one name (or none): `count` consecutive IPv4 addresses from `lo`, or one
-/// address given as text in `ip`. `first` is the index of its first host in the whole scan.
+/// Hosts that share one name (or none): `count` consecutive addresses from `lo`. `first` is the
+/// index of its first host in the whole scan.
 pub struct HostSet {
     name: str,
-    ip: str,
-    lo: u64,
+    /// The zone as typed, and its number.
+    zone: str,
+    number: u32,
+    lo: Ip,
     count: u64,
     first: u64,
 }
 
-/// One host: the target as given, and its address.
-pub struct Host { name: str, ip: str }
+/// One host: the target as given, its address as text, and where to send packets.
+pub struct Host { name: str, ip: str, at: Ip, zone: u32 }
 
 /// Every host of the scan, addressed by index, so a large range is never expanded in memory.
 pub struct Hosts {
@@ -33,45 +30,7 @@ pub struct Hosts {
 
 pub const MAX_HOSTS: u64 = 16777216
 
-pub fn v4_text(bits: u64) -> str { std.sys.Ipv4Addr.from_bits(bits.to_u32()).text() }
-
-priv fn is_digits(s: str) -> bool {
-    if s.len() == 0 { return false }
-    for i in 0..s.len() { if s.byte(i) < 48 || s.byte(i) > 57 { return false } }
-    true
-}
-
-/// Four decimal octets, no leading zeros (`010` is octal in some tools and decimal in others).
-pub fn parse_v4(s: str) -> Option<u64> {
-    let bits: u64 = 0
-    let parts: u64 = 0
-    for part in s.split(".") {
-        if !is_digits(part) || part.len() > 3 { return .None }
-        if part.len() > 1 && part.byte(0) == '0' { return .None }
-        let n = std.num.parse_u64(part) ?? 256
-        if n > 255 { return .None }
-        bits = bits * 256 + n
-        parts += 1
-    }
-    if parts == 4 { .Some(bits) } else { .None }
-}
-
-/// `s` as RFC 5952 writes it, or nothing when it is not an IPv6 address.
-pub fn canonical_v6(s: str) -> Option<str> {
-    let r = try std.sys.Ipv6Addr.parse(s)
-    match r { .Ok(ip) => .Some(ip.text()), .Err(_) => .None }
-}
-
-/// The IPv4 address inside an IPv4-mapped IPv6 one (`::ffff:a.b.c.d`, RFC 4291 section
-/// 2.5.5.2). Connecting to it reaches that IPv4 host.
-pub fn mapped_v4(ip: str) -> Option<u64> {
-    let r = try std.sys.Ipv6Addr.parse(ip)
-    let .Ok(a) = r else { return .None }
-    let b = a.octets()
-    for i in 0..10 { if b[i] != 0 { return .None } }
-    if b[10] != 255 || b[11] != 255 { return .None }
-    .Some(b[12].to_u64() * 16777216 + b[13].to_u64() * 65536 + b[14].to_u64() * 256 + b[15].to_u64())
-}
+pub fn with_zone(ip: str, zone: str) -> str { if zone.len() > 0 { "$ip%$zone" } else { ip.clone() } }
 
 priv fn is_hostname(s: str) -> bool {
     if s.len() == 0 || s.len() > 253 { return false }
@@ -86,103 +45,88 @@ priv fn is_hostname(s: str) -> bool {
     letters && s.byte(0) != '-' && s.byte(0) != '.'
 }
 
+/// The names of interfaces are at most 15 bytes long.
+priv fn is_zone(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) <= 32 || s.byte(i) >= 127 || s.byte(i) == '%' { return false } }
+    s.len() > 0 && s.len() <= 15
+}
+
 pub fn parse_target(token: str) -> Target fails { Refusal } {
-    let slash = try { token.find("/")? } catch { NotFound { .. } => token.len() }
-    if slash < token.len() {
-        if canonical_v6(token[0..slash]) is .Some(_) { fail bad_target("invalid target $token: IPv6 ranges are not supported, give single addresses") }
-        let base = parse_v4(token[0..slash]) ?? { fail bad_target("invalid target $token: not an IPv4 network") }
-        let text = token[slash + 1..token.len()]
-        let bits = if is_digits(text) { std.num.parse_u64(text) ?? 33 } else { 33 }
-        if bits > 32 { fail bad_target("invalid target $token: prefix length must be 0-32") }
-        let size = 1 << (32 - bits)
-        let lo = base / size * size
-        return Target.V4 { span: Span { lo, hi: lo + size - 1 } }
+    let mark = try { token.find("%")? } catch { NotFound { .. } => token.len() }
+    if mark == token.len() { return parse_bare(token, token)? }
+    // The zone goes before the prefix length: fe80::%eth0/64 (RFC 4007 section 11.7).
+    let rest = token[mark + 1..token.len()].clone()
+    let slash = try { rest.find("/")? } catch { NotFound { .. } => rest.len() }
+    let zone = rest[0..slash].clone()
+    if !is_zone(zone) { fail bad_target("invalid target $token: not a network interface after the %") }
+    match parse_bare("${token[0..mark]}${rest[slash..rest.len()]}", token)? {
+        Target.Net { span, single, .. } => {
+            if !link_local().covers(span) { fail bad_target("invalid target $token: only link-local addresses (fe80::/10) take a zone") }
+            Target.Net { span, zone, single }
+        },
+        Target.Name { .. } => { fail bad_target("invalid target $token: not an IP, CIDR, range or hostname") },
     }
-    if parse_v4(token) is .Some(ip) { return Target.V4 { span: Span { lo: ip, hi: ip } } }
-    if canonical_v6(token) is .Some(ip) { return Target.V6 { text: token.clone(), ip } }
-    let dash = try { token.find("-")? } catch { NotFound { .. } => token.len() }
-    if dash < token.len() {
-        if parse_v4(token[0..dash]) is .Some(lo) {
-            let end = token[dash + 1..token.len()]
-            let hi = if is_digits(end) {
-                let last = std.num.parse_u64(end) ?? 256
-                if last > 255 { fail bad_target("invalid target $token: the last octet must be 0-255") }
-                lo / 256 * 256 + last
-            } else {
-                parse_v4(end) ?? { fail bad_target("invalid target $token: not an IPv4 range") }
-            }
-            if hi < lo { fail bad_target("invalid target $token: the range ends before it starts") }
-            return Target.V4 { span: Span { lo, hi } }
+}
+
+/// Parses `text`, which is `token` without its zone.
+priv fn parse_bare(text: str, token: str) -> Target fails { Refusal } {
+    let slash = try { text.find("/")? } catch { NotFound { .. } => text.len() }
+    if slash < text.len() {
+        if parse_ip(text[0..slash]) is .None { fail bad_target("invalid target $token: not an IP network") }
+        let size = text[slash + 1..text.len()]
+        let bits = if is_digits(size) { std.num.parse_u64(size) ?? 999 } else { 999 }
+        let span = parse_net(text[0..slash], bits) ?? {
+            fail bad_target("invalid target $token: prefix length must be 0-${if text.contains(":") { "128" } else { "32" }}")
+        }
+        return Target.Net { span, zone: "", single: false }
+    }
+    if parse_ip(text) is .Some(ip) { return Target.Net { span: one(ip), zone: "", single: true } }
+    let dash = try { text.find("-")? } catch { NotFound { .. } => text.len() }
+    if dash < text.len() {
+        if parse_ip(text[0..dash]) is .Some(lo) {
+            let end = text[dash + 1..text.len()]
+            if !lo.v6 && is_digits(end) && parse_end(lo, end) is .None { fail bad_target("invalid target $token: the last octet must be 0-255") }
+            let hi = parse_end(lo, end) ?? { fail bad_target("invalid target $token: not an ${if lo.v6 { "IPv6" } else { "IPv4" }} range") }
+            if hi.before(lo) { fail bad_target("invalid target $token: the range ends before it starts") }
+            return Target.Net { span: Span { lo, hi }, zone: "", single: false }
         }
     }
-    if is_hostname(token) { return Target.Name { host: token.clone() } }
+    if is_hostname(text) { return Target.Name { host: text.clone() } }
     fail bad_target("invalid target $token: not an IP, CIDR, range or hostname")
-}
-
-/// `spans` sorted, with overlapping and adjacent ranges joined, so no address appears twice.
-pub fn merge(spans: [Span]) -> Vec<Span> {
-    let sorted = spans.to_vec()
-    sorted.sort_by { a, b => std.Ord.cmp(a.lo, b.lo) }
-    let out: Vec<Span> = Vec.new()
-    for s in sorted {
-        let n = out.len()
-        if n > 0 && s.lo <= out[n - 1].hi + 1 {
-            if s.hi > out[n - 1].hi { out[n - 1] = Span { lo: out[n - 1].lo, hi: s.hi } }
-        } else {
-            out.push(s)
-        }
-    }
-    out
-}
-
-/// The addresses of `spans` that are in none of `holes`. Both must come from [[merge]].
-pub fn subtract(spans: [Span], holes: [Span]) -> Vec<Span> {
-    let out: Vec<Span> = Vec.new()
-    for s in spans {
-        let lo = s.lo
-        for h in holes {
-            if h.hi < lo || h.lo > s.hi { continue }
-            if h.lo > lo { out.push(Span { lo, hi: h.lo - 1 }) }
-            lo = h.hi + 1
-        }
-        if lo <= s.hi { out.push(Span { lo, hi: s.hi }) }
-    }
-    out
 }
 
 pub fn Hosts.new() -> Hosts { Hosts { sets: Vec.new(), total: 0 } }
 
-pub fn Hosts.add_span(mut h: Hosts, s: Span) {
-    let count = s.hi - s.lo + 1
-    h.sets.push(HostSet { name: "", ip: "", lo: s.lo, count, first: h.total })
+pub fn Hosts.add_span(mut h: Hosts, s: Span, zone: str, number: u32) {
+    let count = s.count()
+    h.sets.push(HostSet { name: "", zone: zone.clone(), number, lo: s.lo, count, first: h.total })
     h.total += count
 }
 
-pub fn Hosts.add_one(mut h: Hosts, name: str, ip: str) {
+pub fn Hosts.add_one(mut h: Hosts, name: str, ip: Ip, zone: str, number: u32) {
     // Two spellings of one IPv6 address are one host; two names of it are two.
     let literal = name.len() == 0 || name.contains(":")
     for s in h.sets {
-        if s.ip == ip && (s.name == name || (literal && (s.name.len() == 0 || s.name.contains(":")))) { return () }
+        if s.number != number || !(Span { lo: s.lo, hi: s.lo.plus(s.count - 1) }).has(ip) { continue }
+        if s.name == name || (literal && (s.name.len() == 0 || s.name.contains(":"))) { return () }
     }
-    h.sets.push(HostSet { name: name.clone(), ip: ip.clone(), lo: 0, count: 1, first: h.total })
+    h.sets.push(HostSet { name: name.clone(), zone: zone.clone(), number, lo: ip, count: 1, first: h.total })
     h.total += 1
 }
 
-/// The most bytes that `{host}` and the local address take in a payload, for any host.
-/// The first IPv6 address, if there is any.
-pub fn Hosts.first_v6(h: Hosts) -> Option<str> {
-    for s in h.sets { if s.ip.contains(":") { return .Some(s.ip.clone()) } }
-    .None
+pub fn Hosts.has_family(h: Hosts, v6: bool) -> bool {
+    for s in h.sets { if s.lo.v6 == v6 { return true } }
+    false
 }
 
+/// The most bytes that `{host}` and the local address take in a payload, for any host.
 pub fn Hosts.widest(h: Hosts) -> (u64, u64) {
     let host: u64 = 0
     let local: u64 = 15
     for s in h.sets {
-        let v6 = s.ip.contains(":")
         // "[" + 39 characters + "]".
-        if v6 { local = 41 }
-        let n: u64 = if s.name.contains(":") { s.name.len() + 2 } else if s.name.len() > 0 { s.name.len() } else if v6 { s.ip.len() + 2 } else { 15 }
+        if s.lo.v6 { local = 41 }
+        let n: u64 = if s.name.len() > 0 { in_url(s.name).len() } else if s.lo.v6 && s.count == 1 { s.lo.text().len() + 2 } else if s.lo.v6 { 41 } else { 15 }
         if n > host { host = n }
     }
     (host, local)
@@ -195,7 +139,8 @@ pub fn Hosts.at(h: Hosts, index: u64) -> Host {
         let mid = (lo + hi) / 2
         if h.sets[mid].first <= index { lo = mid } else { hi = mid }
     }
-    let ip = if h.sets[lo].ip.len() > 0 { h.sets[lo].ip.clone() } else { v4_text(h.sets[lo].lo + index - h.sets[lo].first) }
+    let at = h.sets[lo].lo.plus(index - h.sets[lo].first)
+    let ip = with_zone(at.text(), h.sets[lo].zone)
     let name = if h.sets[lo].name.len() > 0 { h.sets[lo].name.clone() } else { ip.clone() }
-    Host { name, ip }
+    Host { name, ip, at, zone: h.sets[lo].number }
 }

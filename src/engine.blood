@@ -140,7 +140,7 @@ priv fn os_code(e: std.sys.IoError) -> i32 {
 }
 
 priv fn is_unreachable(code: i32) -> bool {
-    code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN
+    code == NO_FAMILY || code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN
 }
 
 /// Out of something that comes back when other probes finish.
@@ -148,9 +148,20 @@ priv fn is_shortage(code: i32) -> bool {
     code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR || code == std.os.ENOBUFS
 }
 
+/// True when this machine has no address to talk to `addr` from, which is what a system without
+/// IPv6 says. The same code also means that the local ports ran out, but not to a UDP socket.
+priv fn is_homeless(code: i32, addr: std.sys.SocketAddr) -> bool needs { std.sys.Net } {
+    if code != std.os.EADDRNOTAVAIL || addr.is_v4() { return false }
+    let r = try std.sys.dial_udp(addr)
+    match r {
+        .Ok(fd) => { std.sys.Net.close_quiet(move fd); false },
+        .Err(e) => os_code(e) == std.os.EADDRNOTAVAIL,
+    }
+}
+
 /// Connects to one port, repeating after a timeout up to `--retries` times.
-pub fn probe(c: Control, ip: str, port: u16, banner: bool) -> Outcome needs { std.sys.Net, std.sys.Clock } {
-    let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
+pub fn probe(c: Control, h: Host, port: u16, banner: bool) -> Outcome needs { std.sys.Net, std.sys.Clock } {
+    let addr = h.at.socket(h.zone, port)
     let tries: u64 = 0
     let starved: u64 = 0
     let echoes: u64 = 0
@@ -181,7 +192,7 @@ pub fn probe(c: Control, ip: str, port: u16, banner: bool) -> Outcome needs { st
             if tries > c.retries { return Outcome.Filtered }
             continue
         }
-        if is_unreachable(code) {
+        if is_unreachable(code) || is_homeless(code, addr) {
             return Outcome.Unreachable { code }
         }
         if is_shortage(code) && starved < 100 {
@@ -192,26 +203,6 @@ pub fn probe(c: Control, ip: str, port: u16, banner: bool) -> Outcome needs { st
         }
         return Outcome.Failed { what: "connect failed with system error $code" }
     }
-}
-
-/// The address this machine uses to talk through a UDP socket bound to `own_port`. The
-/// standard library cannot tell it, so ask the system which address is taken: binding a second
-/// socket to the same port fails only there. When nothing says it, the unspecified address.
-priv fn local_host(ip: str, own_port: u16) -> str needs { std.sys.Net } {
-    if ip.contains(":") { return if ip == "::1" { "::1" } else { "::" } }
-    let addrs = std.sys.Net.local_addrs() ?? Vec.new()
-    for a in addrs {
-        let r = try try_bind(std.sys.SocketAddr.v4(a, own_port))
-        if r is .Err(e) { if os_code(e) == std.os.EADDRINUSE { return a.text() } }
-    }
-    "0.0.0.0"
-}
-
-priv fn try_bind(addr: std.sys.SocketAddr) needs { std.sys.Net } fails { std.sys.IoError } {
-    let fd = std.sys.Net.socket(addr.family(), std.sys.SockKind.Datagram)?
-    let r = try std.sys.Net.bind(fd, addr)
-    std.sys.Net.close_quiet(move fd)
-    match r { .Ok(_) => (), .Err(e) => { fail e } }
 }
 
 /// A UDP socket connected to `addr`, so that the system filters who answers and reports ICMP
@@ -252,8 +243,8 @@ priv fn ask_udp(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: std.
 
 /// Sends `payload` to one UDP port, again after a timeout up to `--retries` times. Returns what
 /// happened and the size of the last datagram. `Filtered` means that nothing came back.
-pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, u64) needs { std.sys.Net, std.sys.Clock } {
-    let addr = try { std.sys.SocketAddr.parse_ip(h.ip, port)? } catch { std.Malformed { .. } => { return (Outcome.Failed { what: "bad address ${h.ip}" }, 0) } }
+pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, u64) needs { System, std.sys.Net, std.sys.Clock } {
+    let addr = h.at.socket(h.zone, port)
     let early = payload.is_empty() && std.os.target() is .MacOs
     let tries: u64 = 0
     let starved: u64 = 0
@@ -274,7 +265,7 @@ pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, 
                     starved += 1
                     continue
                 }
-                let local = if payload.names_local_host() { local_host(h.ip, own) } else { "" }
+                let local = if payload.names_local_host() { local_host(fd, h.at.v6) } else { "" }
                 let bytes = payload.render(h.name, port, local, own, scramble(t0) ^ own.to_u64())
                 size = bytes.len()
                 t0 = std.sys.Clock.now()
@@ -299,7 +290,7 @@ pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, 
         let code = os_code(e)
         if code == std.os.ECONNREFUSED || code == std.os.ECONNRESET { return (Outcome.Closed { ms: took }, size) }
         if code == std.os.ENOPROTOOPT { return (Outcome.NoProtocol, size) }
-        if is_unreachable(code) { return (Outcome.Unreachable { code }, size) }
+        if is_unreachable(code) || is_homeless(code, addr) { return (Outcome.Unreachable { code }, size) }
         if is_shortage(code) && starved < 100 {
             starved += 1
             std.sys.Clock.sleep(std.time.millis(20))
@@ -309,9 +300,9 @@ pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, 
     }
 }
 
-/// Pings one IPv4 host, again after a timeout up to `--retries` times. `Filtered` means silence.
-pub fn ping(c: Control, ip: str) -> Outcome needs { IcmpSocket, std.sys.Net, std.sys.Clock } {
-    let addr = try { std.sys.SocketAddr.parse_ip(ip, 0)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
+/// Pings one host, again after a timeout up to `--retries` times. `Filtered` means silence.
+pub fn ping(c: Control, h: Host) -> Outcome needs { System, std.sys.Net, std.sys.Clock } {
+    let addr = h.at.socket(h.zone, 0)
     let tries: u64 = 0
     let starved: u64 = 0
     loop {
@@ -319,11 +310,11 @@ pub fn ping(c: Control, ip: str) -> Outcome needs { IcmpSocket, std.sys.Net, std
         let ms = c.allowed_ms(c.timeout_ms)
         if ms == 0 { return Outcome.Stopped }
         let t0 = std.sys.Clock.now()
-        let opened = try open_echo()
+        let opened = try open_echo(h.at.v6)
         let code: i32 = match opened {
             .Err(e) => e.code,
             .Ok(fd) => {
-                let r = try ask_echo(c, fd, addr, parse_v4(ip) ?? 0, t0 + ms * NS_PER_MS)
+                let r = try ask_echo(c, fd, addr, h.at, t0 + ms * NS_PER_MS)
                 std.sys.Net.close_quiet(move fd)
                 match r {
                     .Ok(true) => { return Outcome.Open { ms: (std.sys.Clock.now() - t0) / NS_PER_MS, service: .None } },
@@ -338,7 +329,7 @@ pub fn ping(c: Control, ip: str) -> Outcome needs { IcmpSocket, std.sys.Net, std
                 }
             },
         }
-        if is_unreachable(code) { return Outcome.Unreachable { code } }
+        if is_unreachable(code) || is_homeless(code, addr) { return Outcome.Unreachable { code } }
         if is_shortage(code) && starved < 100 {
             starved += 1
             std.sys.Clock.sleep(std.time.millis(20))
@@ -349,10 +340,10 @@ pub fn ping(c: Control, ip: str) -> Outcome needs { IcmpSocket, std.sys.Net, std
 }
 
 /// Sends one echo request and waits for its answer until `end`.
-priv fn ask_echo(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, host: u64, end: u64) -> bool needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+priv fn ask_echo(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, host: Ip, end: u64) -> bool needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     std.sys.Net.set_nonblocking(fd, true)?
-    let token = scramble(std.sys.Clock.now() ^ scramble(host))
-    let _ = std.sys.Net.send_to(fd, addr, echo_request(token))?
+    let token = scramble(std.sys.Clock.now() ^ scramble(host.hi ^ host.lo))
+    let _ = std.sys.Net.send_to(fd, addr, echo_request(token, host.v6))?
     let pause: u64 = 1
     while !c.stopped() {
         let raw = std.bytes.Bytes.new()
@@ -360,7 +351,7 @@ priv fn ask_echo(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, host: u64,
         match got {
             // Other packets may come first; the answer must come from the host that was asked.
             .Ok(info) => {
-                if info.addr.ip() == addr.ip() && is_echo_reply(raw, token) { return true }
+                if info.addr.ip() == addr.ip() && is_echo_reply(raw, token, host.v6) { return true }
                 if std.sys.Clock.now() < end { continue }
             },
             .Err(e) => { if !(e.kind is .WouldBlock) { fail e } },
@@ -375,5 +366,6 @@ priv fn ask_echo(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, host: u64,
 pub fn unreachable_text(code: i32) -> str {
     if code == std.os.ENETUNREACH { "network is unreachable" }
     else if code == std.os.EACCES { "not allowed by this machine" }
+    else if code == std.os.EADDRNOTAVAIL || code == NO_FAMILY { "this machine has no IPv6 address" }
     else { "no route to host" }
 }

@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "name": "scope-ipv6-inside",
+  "description": "An allowlist takes IPv6 networks and compares addresses by value.",
+  "args": [
+    "scan",
+    "0:0:0:0:0:0:0:1",
+    "-p",
+    "1",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--scope",
+    "::/120"
+  ],
+  "env": {
+    "BMAP_SCOPE": "10.0.0.0/8,::/64"
+  },
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "0:0:0:0:0:0:0:1",
+          "-p",
+          "1",
+          "--discover",
+          "none",
+          "--only",
+          "all",
+          "--scope",
+          "::/120"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "0:0:0:0:0:0:0:1",
+        "port": 1,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "ip": "::1",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 1,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

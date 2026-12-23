@@ -1,0 +1,61 @@
+namespace bmap
+
+/// The only C functions that bmap declares, for what the standard library does not offer: ICMP
+/// sockets, the number of a network interface, and the local address of a socket. `std.sys.Net`
+/// does the rest. `shareable`: POSIX makes the three safe to call from several threads.
+shareable extern service System {
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn interface(@ptr name: [u8]) -> u32 = "if_nametoindex";
+    fn local(fd: i32, mut addr: std.os.SockAddrIn, mut len: std.os.SockLen) -> i32 fails { std.os.Errno } = "getsockname";
+}
+
+/// `EAFNOSUPPORT`, which std does not name: this system has no IPv6 at all.
+pub const NO_FAMILY: i32 = match std.os.target() { .MacOs => 47i32, _ => 97i32 }
+
+priv const PROTOCOL_ICMP: i32 = 1
+priv const PROTOCOL_ICMPV6: i32 = 58
+priv const KIND_RAW: i32 = 3
+
+/// A socket for pings. macOS gives everyone a datagram socket that can only ping, and so does
+/// Linux to the groups in `net.ipv4.ping_group_range`, which covers IPv6 too. Out of that range,
+/// Linux still gives a raw one to root, or with CAP_NET_RAW. The packets are the same.
+pub fn open_echo(v6: bool) -> std.os.Fd needs { System } fails { std.os.Errno } {
+    let domain = if v6 { std.os.AF_INET6 } else { std.os.AF_INET }
+    let protocol = if v6 { PROTOCOL_ICMPV6 } else { PROTOCOL_ICMP }
+    let first = try System.socket(domain, std.os.SOCK_DGRAM, protocol)
+    match first {
+        .Ok(raw) => std.os.from_raw(raw),
+        .Err(e) => {
+            if !is_denied(e.code) { fail e }
+            std.os.from_raw(System.socket(domain, KIND_RAW, protocol)?)
+        },
+    }
+}
+
+pub fn is_denied(code: i32) -> bool { code == std.os.EACCES || code == std.os.EPERM }
+
+/// The number of a zone (RFC 4007 section 11.2): an interface name, or the number itself.
+pub fn zone_number(zone: str) -> Option<u32> needs { System } {
+    if zone.len() == 0 { return .Some(0) }
+    if is_digits(zone) {
+        let n = std.num.parse_u64(zone) ?? 0
+        return if n == 0 || n > 4294967295 { .None } else { .Some(n.to_u32()) }
+    }
+    let name = std.bytes.of_str(zone)
+    name.push(0)
+    let n = System.interface(name)
+    if n == 0 { .None } else { .Some(n) }
+}
+
+/// The address this machine uses in a connected socket, without its zone. When the system does
+/// not tell it, the unspecified address.
+pub fn local_host(fd: std.os.Fd, v6: bool) -> str needs { System } {
+    let addr = std.os.sockaddr_in(0, 0)
+    let len = std.os.SockLen { len: 128 }
+    let r = try System.local(fd.borrow().raw_fd(), mut addr, mut len)
+    if r is .Ok(_) {
+        let a = try std.os.sockaddr_decode(addr, len.len)
+        if a is .Ok(found) { return found.ip().text() }
+    }
+    if v6 { "::" } else { "0.0.0.0" }
+}

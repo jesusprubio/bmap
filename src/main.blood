@@ -33,7 +33,7 @@ priv fn stdin_targets() -> Vec<str> needs { std.sys.Stdio } fails { Refusal } {
 }
 
 /// The allowlists that apply: the operator's first, so that `--scope` can only narrow it.
-priv fn allowlists(o: Options) -> Vec<Allow> needs { std.sys.Env } fails { Refusal } {
+priv fn allowlists(o: Options) -> Vec<Allow> needs { System, std.sys.Env } fails { Refusal } {
     let out: Vec<Allow> = Vec.new()
     if std.sys.Env.var("BMAP_SCOPE") is .Some(text) {
         let items: Vec<str> = Vec.new()
@@ -48,9 +48,33 @@ priv fn allowlists(o: Options) -> Vec<Allow> needs { std.sys.Env } fails { Refus
 
 priv struct Prepared { hosts: Hosts, unresolved: Vec<Refusal> }
 
+/// The number of the zone in `token`. An unknown one is refused.
+priv fn zone_of(token: str, zone: str) -> u32 needs { System } fails { Refusal } {
+    zone_number(zone) ?? {
+        fail Refusal { code: "E_TARGET", message: "invalid target $token: this machine has no network interface $zone", hint: "Use the name of an interface after the %, for example fe80::1%${if std.os.target() is .MacOs { "en0" } else { "eth0" }}." }
+    }
+}
+
+/// The DNS servers with the zones as numbers, as the standard library takes them.
+priv fn numbered(resolvers: [str]) -> Vec<str> needs { System } fails { Refusal } {
+    let out: Vec<str> = Vec.new()
+    for s in resolvers {
+        let mark = try { s.find("%")? } catch { NotFound { .. } => s.len() }
+        if mark == s.len() { out.push(s.clone()); continue }
+        let end = try { s.find("]")? } catch { NotFound { .. } => s.len() }
+        let zone = s[mark + 1..end].clone()
+        let number = zone_number(zone) ?? { fail usage("--resolver $s: this machine has no network interface $zone", "Use the name of an interface after the %.") }
+        out.push("${s[0..mark]}%$number${s[end..s.len()]}")
+    }
+    out
+}
+
+/// A name that a target gave, or an address written in its own way, with where it is.
+priv struct Named { name: str, ip: Ip, zone: str, number: u32 }
+
 /// Checks every target against the safety rules and turns it into addresses. Nothing is sent
 /// to a target here; hostnames go to the resolver.
-priv fn prepare(o: Options, c: Control) -> Prepared needs { std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+priv fn prepare(o: Options, resolvers: [str], c: Control) -> Prepared needs { System, std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
     let tokens: Vec<str> = Vec.new()
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
@@ -58,115 +82,137 @@ priv fn prepare(o: Options, c: Control) -> Prepared needs { std.sys.Net, std.sys
     if tokens.len() == 0 { fail usage("no targets on standard input", DESCRIBE_HINT) }
     let allow = allowlists(o)?
     // A DNS server receives packets too, so the operator's allowlist covers it.
-    for a in allow {
-        if a.label != "BMAP_SCOPE" { continue }
-        for s in o.resolvers {
-            let end = try { s.find(":")? } catch { NotFound { .. } => s.len() }
-            let ip = parse_v4(s[0..end])
-            let span: Option<Span> = match ip { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
-            a.check("the DNS server $s", span)?
-        }
+    for i in 0..resolvers.len() {
+        let addr = try { std.sys.SocketAddr.parse(resolvers[i])? } catch { std.Malformed { .. } => { fail usage("bad DNS server ${resolvers[i]}", DESCRIBE_HINT) } }
+        let ip = parse_ip(addr.ip().text()) ?? { fail usage("bad DNS server ${resolvers[i]}", DESCRIBE_HINT) }
+        let zone = addr.scope_id()
+        if zone == 0 && link_local().has(ip) { fail usage("--resolver ${ip.text()} is a link-local address, which needs a zone", "Say on which interface it is: ${ip.text()}%<interface>.") }
+        for a in allow { if a.label == "BMAP_SCOPE" { a.check("the DNS server ${o.resolvers[i]}", Place { span: one(ip), zone })? } }
     }
-    let holes: Vec<Span> = Vec.new()
-    let not_v6: Vec<str> = Vec.new()
+    let holes: Vec<Place> = Vec.new()
     for x in o.exclude {
         match parse_target(x)? {
-            Target.V4 { span } => holes.push(span),
-            Target.V6 { ip, .. } => {
-                not_v6.push(ip.clone())
-                if mapped_v4(ip) is .Some(n) { holes.push(Span { lo: n, hi: n }) }
-            },
+            Target.Net { span, zone, .. } => holes.push(Place { span, zone: zone_of(x, zone)? }),
             Target.Name { .. } => { fail usage("--exclude takes IP addresses, CIDRs or ranges, got $x", DESCRIBE_HINT) },
         }
     }
-    holes = merge(holes)
 
     // Every token must parse before any name is looked up.
     let parsed: Vec<Target> = Vec.new()
     for t in tokens { parsed.push(parse_target(t)?) }
 
     let out = Prepared { hosts: Hosts.new(), unresolved: Vec.new() }
-    let plain: Vec<Span> = Vec.new()
+    let plain: Vec<Place> = Vec.new()
+    let zones: Vec<(str, u32)> = [("", 0)]
     let all: Vec<Span> = Vec.new()
     let labels: Vec<str> = Vec.new()
-    let named: Vec<(str, str)> = Vec.new()
+    let named: Vec<Named> = Vec.new()
     for i in 0..parsed.len() {
         let token = tokens[i].clone()
         match parsed[i] {
-            Target.V4 { span } => {
-                for a in allow { a.check(token, .Some(span))? }
-                plain.push(span)
+            Target.Net { span, zone, single } => {
+                if zone.len() == 0 && span.meets(link_local()) {
+                    fail Refusal { code: "E_TARGET", message: "$token is a link-local address, which needs a zone", hint: "Say on which interface it is: fe80::1%<interface>, or fe80::%<interface>/120 for a network." }
+                }
+                let number = zone_of(token, zone)?
+                for a in allow { a.check(token, Place { span, zone: number })? }
+                if span.lo.v6 && span.count() > MAX_HOSTS {
+                    fail Refusal { code: "E_TARGET", message: "$token has more than $MAX_HOSTS addresses", hint: "An IPv6 network is too big to try every address. Give the addresses, or a smaller range such as a /120." }
+                }
                 all.push(span)
-                labels.push(token)
-            },
-            Target.V6 { text, ip } => {
-                for a in allow { a.check(token, .None)? }
-                named.push((if text == ip { "" } else { text.clone() }, ip.clone()))
+                labels.push(token.clone())
+                // An address keeps the spelling of the user, if it is not the standard one.
+                if single && token.contains(":") && token != with_zone(span.lo.text(), zone) {
+                    named.push(Named { name: token, ip: span.lo, zone: zone.clone(), number })
+                } else {
+                    plain.push(Place { span, zone: number })
+                    let known = false
+                    for z in zones { if z.1 == number { known = true } }
+                    if !known { zones.push((zone.clone(), number)) }
+                }
             },
             Target.Name { host } => {
                 // Once the budget is gone no more names are looked up, but the targets left are
                 // still checked against the scope.
                 if c.expired() { continue }
-                let looked = try addresses(o, host, c)
-                let found: Vec<str> = match looked {
+                let looked = try addresses(o, resolvers, host, c)
+                let found: Vec<Ip> = match looked {
                     .Ok(list) => list,
                     // A lookup that the budget cut short says nothing about the name.
                     .Err(e) => { if !c.expired() { out.unresolved.push(e) }; Vec.new() },
                 }
                 for ip in found {
-                    let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
-                    for a in allow { a.check("$token ($ip)", span)? }
-                    if span is .Some(s) { all.push(s); labels.push(token.clone()) }
-                    named.push((host.clone(), ip.clone()))
+                    for a in allow { a.check("$token (${ip.text()})", Place { span: one(ip), zone: 0 })? }
+                    all.push(one(ip))
+                    labels.push(token.clone())
+                    named.push(Named { name: host.clone(), ip, zone: "", number: 0 })
                 }
             },
         }
     }
     check_public(labels, all, o.authorized)?
-    for s in subtract(merge(plain), holes) { out.hosts.add_span(s) }
-    for (name, ip) in named {
-        let skip = not_v6.contains(ip)
-        let v4 = parse_v4(ip)
-        if v4 is .None { v4 = mapped_v4(ip) }
-        if v4 is .Some(n) { for h in holes { if n >= h.lo && n <= h.hi { skip = true } } }
-        if !skip { out.hosts.add_one(name, ip) }
+    let parts: Vec<(Span, str, u32)> = Vec.new()
+    let total: u64 = named.len()
+    // An address with a spelling of its own is not also in a range.
+    let taken = holes.clone()
+    for n in named { if n.name.contains(":") { taken.push(Place { span: one(n.ip), zone: n.number }) } }
+    for (zone, number) in zones {
+        let here: Vec<Span> = Vec.new()
+        for p in plain { if p.zone == number { here.push(p.span) } }
+        for s in subtract(merge(here), spans_on(taken, number)) {
+            total = sum(total, s.count())
+            parts.push((s, zone.clone(), number))
+        }
     }
-    if out.hosts.total > MAX_HOSTS { fail bad_target("the targets add up to ${out.hosts.total} hosts, the limit is $MAX_HOSTS") }
+    if total > MAX_HOSTS { fail bad_target("the targets add up to $total hosts, the limit is $MAX_HOSTS") }
+    for (s, zone, number) in parts { out.hosts.add_span(s, zone, number) }
+    for n in named {
+        let skip = false
+        for p in holes { if (p.zone == 0 || p.zone == n.number) && p.span.has(n.ip) { skip = true } }
+        if !skip { out.hosts.add_one(n.name, n.ip, n.zone, n.number) }
+    }
     out
 }
 
 /// The addresses to scan for `host`: IPv4 first, and only one without `--all-ips`.
-priv fn addresses(o: Options, host: str, c: Control) -> Vec<str> needs { std.sys.Net, std.sys.Clock, std.sys.Dns } fails { Refusal } {
-    let v4: Vec<str> = Vec.new()
-    let v6: Vec<str> = Vec.new()
-    if o.resolvers.len() > 0 {
+priv fn addresses(o: Options, resolvers: [str], host: str, c: Control) -> Vec<Ip> needs { std.sys.Net, std.sys.Clock, std.sys.Dns } fails { Refusal } {
+    let texts: Vec<str> = Vec.new()
+    if resolvers.len() > 0 {
         let answered = false
-        let missing = false
         for kind in [DNS_A, DNS_AAAA] {
             if (kind == DNS_A && !o.ip4) || (kind == DNS_AAAA && !o.ip6) { continue }
-            match dns_lookup(c, o.resolvers, host, kind) {
+            match dns_lookup(c, resolvers, host, kind) {
                 Answer.Values { list } => {
                     answered = true
-                    for ip in list { if kind == DNS_A { v4.push(ip.clone()) } else { v6.push(ip.clone()) } }
+                    for ip in list { texts.push(ip.clone()) }
                 },
-                Answer.NoSuchName => { missing = true; break },
+                Answer.NoSuchName => { fail unresolved(host, "no such host") },
                 _ => (),
             }
         }
-        if missing { fail unresolved(host, "no such host") }
         if !answered { fail unresolved(host, "the DNS server did not answer") }
     } else {
         let r = try std.sys.Dns.resolve(host)
         match r {
-            .Ok(list) => { for ip in list { if parse_v4(ip) is .Some(_) { v4.push(ip.clone()) } else { v6.push(canonical_v6(ip) ?? ip.clone()) } } },
+            .Ok(list) => { for ip in list { texts.push(ip.clone()) } },
             .Err(e) => { fail unresolved(host, dns_reason(e)) },
         }
     }
-    let out: Vec<str> = Vec.new()
-    if o.ip4 { for ip in v4 { out.push(ip.clone()) } }
-    if o.ip6 { for ip in v6 { out.push(ip.clone()) } }
+    let out: Vec<Ip> = Vec.new()
+    let local = false
+    for v6 in [false, true] {
+        if (v6 && !o.ip6) || (!v6 && !o.ip4) { continue }
+        for t in texts {
+            let .Some(ip) = parse_ip(t) else { continue }
+            if ip.v6 != v6 { continue }
+            // DNS does not say on which interface it is.
+            if link_local().has(ip) { local = true; continue }
+            out.push(ip)
+        }
+    }
+    if out.len() == 0 && local { fail unresolved(host, "its address is link-local, and a name does not say the interface") }
     if out.len() == 0 { fail unresolved(host, "no address of the wanted IP version") }
-    if o.all_ips { out } else { [out[0].clone()] }
+    if o.all_ips { out } else { [out[0]] }
 }
 
 priv fn dns_reason(e: std.sys.DnsError) -> str {
@@ -188,29 +234,32 @@ priv fn unresolved(host: str, why: str) -> Refusal {
 }
 
 /// Refuses pings that cannot work before anything is sent.
-priv fn check_echo(hosts: Hosts) needs { IcmpSocket, std.sys.Net } fails { Refusal } {
-    if hosts.first_v6() is .Some(ip) {
-        fail unsupported("icmp-echo", "icmp-echo is not available for IPv6 in this version: $ip", "Use --discover tcp-connect:80,443, or --ip-version 4 for names.")
-    }
-    let opened = try open_echo()
-    match opened {
-        .Ok(fd) => std.sys.Net.close_quiet(move fd),
-        .Err(e) => {
-            if is_denied(e.code) {
-                fail Refusal {
-                    code: "E_PRIVILEGE",
-                    message: "this system does not let this user send ICMP echo requests",
-                    hint: "Run as root, add the user's group to net.ipv4.ping_group_range, or use --discover tcp-connect:80,443.",
-                    technique: "icmp-echo",
+priv fn check_echo(hosts: Hosts) needs { System, std.sys.Net } fails { Refusal } {
+    for v6 in [false, true] {
+        if !hosts.has_family(v6) { continue }
+        let opened = try open_echo(v6)
+        match opened {
+            .Ok(fd) => std.sys.Net.close_quiet(move fd),
+            .Err(e) => {
+                if is_denied(e.code) {
+                    fail Refusal {
+                        code: "E_PRIVILEGE",
+                        message: "this system does not let this user send ICMP echo requests",
+                        hint: "Run as root, add the user's group to net.ipv4.ping_group_range, or use --discover tcp-connect:80,443.",
+                        technique: "icmp-echo",
+                    }
                 }
-            }
-            fail Refusal { code: "E_INTERNAL", message: "opening an ICMP socket failed with system error ${e.code}", hint: "Use --discover tcp-connect:80,443, and report it as a bug.", technique: "icmp-echo" }
-        },
+                // Without IPv6 in the system, its hosts are unreachable, as with any technique.
+                if e.code != NO_FAMILY {
+                    fail Refusal { code: "E_INTERNAL", message: "opening an ICMP socket failed with system error ${e.code}", hint: "Use --discover tcp-connect:80,443, and report it as a bug.", technique: "icmp-echo" }
+                }
+            },
+        }
     }
 }
 
 /// `scan` and `discover`.
-priv fn scan_command(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn scan_command(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     let started = std.sys.Clock.now()
     let ports = parse_ports(o.ports, o.exclude_ports)?
     check_scan_techniques(o.techniques, ports)?
@@ -226,7 +275,8 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.
     if o.rdns && o.resolvers.len() == 0 { fail usage("--rdns needs --resolver", "Name the DNS server to ask, for example --rdns --resolver 192.168.1.1") }
     if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
     let c = Control.new(o, started)
-    let p = prepare(o, c)?
+    let resolvers = numbered(o.resolvers)?
+    let p = prepare(o, resolvers, c)?
     if discovery is .Echo { check_echo(p.hosts)? }
     let (host_size, local_size) = p.hosts.widest()
     check_sizes(choices, widths, o.ports, host_size, local_size)?
@@ -245,13 +295,13 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.
     e.put_raw("args", json_str_list(o.args))
     let _ = r.emit(e)
     for u in p.unresolved { let _ = r.emit(u.event()) }
-    let code = run_scan(c, o, p.hosts, ports, payloads, discovery, p.unresolved.len(), r, w, started)
+    let code = run_scan(c, o, resolvers, p.hosts, ports, payloads, discovery, p.unresolved.len(), r, w, started)
     // The process ends here, so a watcher that does not close changes nothing.
     let _ = try std.sys.Signals.close(move w)
     code
 }
 
-priv fn run(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn run(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     if o.command == "scan" || o.command == "discover" { return scan_command(o, r)? }
     if o.command == "wifi" || o.command == "bt" || o.command == "probe" {
         fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
@@ -261,7 +311,7 @@ priv fn run(o: Options, r: Reporter) -> u8 needs { IcmpSocket, std.sys.Net, std.
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Signals } {
-    provide { std.tasks.PoolTasks, IcmpSocket } {
+    provide { std.tasks.PoolTasks, System } {
         let args = std.os.args()
         // Options that shape the output are known even when the rest of the line is wrong.
         let r = Reporter { human: args.contains("--human"), fields: Vec.new() }

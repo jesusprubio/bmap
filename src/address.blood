@@ -1,0 +1,208 @@
+namespace bmap
+
+/// An IPv4 or IPv6 address as a number; an IPv4 one is in `lo`. An IPv4-mapped IPv6 address
+/// (`::ffff:a.b.c.d`, RFC 4291 section 2.5.5.2) reaches that IPv4 host, so it is always kept as
+/// IPv4: a rule about one spelling covers the other.
+@derive(std.Eq, Copy)
+pub struct Ip { v6: bool, hi: u64, lo: u64 }
+
+/// An inclusive range of addresses of one family.
+@derive(Copy)
+pub struct Span { lo: Ip, hi: Ip }
+
+/// A range on one zone. Zone 0 is no zone: in a rule, it means every one.
+@derive(Copy)
+pub struct Place { span: Span, zone: u32 }
+
+pub fn v4_ip(bits: u64) -> Ip { Ip { v6: false, hi: 0, lo: bits } }
+
+priv fn v6_words(b: [u8]) -> (u64, u64) {
+    let hi: u64 = 0
+    let lo: u64 = 0
+    for i in 0..8 {
+        hi = hi * 256 + b[i].to_u64()
+        lo = lo * 256 + b[i + 8].to_u64()
+    }
+    (hi, lo)
+}
+
+priv fn is_mapped(hi: u64, lo: u64) -> bool { hi == 0 && lo / 4294967296 == 65535 }
+
+priv fn v6_ip(hi: u64, lo: u64) -> Ip {
+    if is_mapped(hi, lo) { v4_ip(lo % 4294967296) } else { Ip { v6: true, hi, lo } }
+}
+
+priv fn v6_octets(ip: Ip) -> [u8; 16] {
+    let b: [u8; 16] = [0; 16]
+    let hi = ip.hi
+    let lo = ip.lo
+    for i in 0..8 {
+        b[7 - i] = (hi % 256).to_u8()
+        b[15 - i] = (lo % 256).to_u8()
+        hi /= 256
+        lo /= 256
+    }
+    b
+}
+
+/// The address as RFC 5952 writes it.
+pub fn Ip.text(ip: Ip) -> str {
+    if ip.v6 { std.sys.Ipv6Addr.from_octets(v6_octets(ip)).text() } else { std.sys.Ipv4Addr.from_bits(ip.lo.to_u32()).text() }
+}
+
+/// Where to send packets for it. `zone` is 0 except for link-local addresses.
+pub fn Ip.socket(ip: Ip, zone: u32, port: u16) -> std.sys.SocketAddr {
+    if ip.v6 { std.sys.SocketAddr.v6_scoped(std.sys.Ipv6Addr.from_octets(v6_octets(ip)), port, zone) }
+    else { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(ip.lo.to_u32()), port) }
+}
+
+pub fn is_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() { if s.byte(i) < 48 || s.byte(i) > 57 { return false } }
+    true
+}
+
+/// Four decimal octets, no leading zeros (`010` is octal in some tools and decimal in others).
+priv fn parse_v4(s: str) -> Option<u64> {
+    let bits: u64 = 0
+    let parts: u64 = 0
+    for part in s.split(".") {
+        if !is_digits(part) || part.len() > 3 { return .None }
+        if part.len() > 1 && part.byte(0) == '0' { return .None }
+        let n = std.num.parse_u64(part) ?? 256
+        if n > 255 { return .None }
+        bits = bits * 256 + n
+        parts += 1
+    }
+    if parts == 4 { .Some(bits) } else { .None }
+}
+
+priv fn parse_v6(s: str) -> Option<(u64, u64)> {
+    let r = try std.sys.Ipv6Addr.parse(s)
+    match r { .Ok(a) => { let b = a.octets(); .Some(v6_words(b[..])) }, .Err(_) => .None }
+}
+
+/// One address, without a zone.
+pub fn parse_ip(s: str) -> Option<Ip> {
+    if parse_v4(s) is .Some(bits) { return .Some(v4_ip(bits)) }
+    if parse_v6(s) is .Some(w) { return .Some(v6_ip(w.0, w.1)) }
+    .None
+}
+
+pub fn one(ip: Ip) -> Span { Span { lo: ip, hi: ip } }
+
+/// `n` ones at the end of a word.
+priv fn ones(n: u64) -> u64 { if n >= 64 { std.u64.MAX } else { (1 << n) - 1 } }
+
+/// The network of `base` with a prefix of `bits`, or nothing when either is not valid.
+pub fn parse_net(base: str, bits: u64) -> Option<Span> {
+    if parse_v4(base) is .Some(n) {
+        if bits > 32 { return .None }
+        let rest = ones(32 - bits)
+        return .Some(Span { lo: v4_ip(n - (n & rest)), hi: v4_ip(n | rest) })
+    }
+    let .Some(w) = parse_v6(base) else { return .None }
+    if bits > 128 { return .None }
+    let (hi, lo) = w
+    if is_mapped(hi, lo) && bits >= 96 {
+        let rest = ones(128 - bits)
+        let n = lo % 4294967296
+        return .Some(Span { lo: v4_ip(n - (n & rest)), hi: v4_ip(n | rest) })
+    }
+    let low = ones(128 - bits)
+    let high = if bits >= 64 { 0 } else { ones(64 - bits) }
+    .Some(Span { lo: Ip { v6: true, hi: hi - (hi & high), lo: lo - (lo & low) }, hi: Ip { v6: true, hi: hi | high, lo: lo | low } })
+}
+
+/// The last address of a range that starts at `lo`: whole, or only its last part, which is a
+/// decimal octet in IPv4 and up to four hexadecimal digits in IPv6.
+pub fn parse_end(lo: Ip, end: str) -> Option<Ip> {
+    if parse_ip(end) is .Some(ip) { return if ip.v6 == lo.v6 { .Some(ip) } else { .None } }
+    if !lo.v6 {
+        if !is_digits(end) { return .None }
+        let n = std.num.parse_u64(end) ?? 256
+        return if n > 255 { .None } else { .Some(v4_ip(lo.lo / 256 * 256 + n)) }
+    }
+    if end.len() == 0 || end.len() > 4 { return .None }
+    let .Some(w) = parse_v6("::$end") else { return .None }
+    .Some(Ip { v6: true, hi: lo.hi, lo: lo.lo / 65536 * 65536 + w.1 })
+}
+
+/// True when `a` goes before `b`. All the IPv4 addresses go before the IPv6 ones.
+pub fn Ip.before(a: Ip, b: Ip) -> bool {
+    if a.v6 != b.v6 { return b.v6 }
+    if a.hi != b.hi { a.hi < b.hi } else { a.lo < b.lo }
+}
+
+/// The address `n` places after `ip`. The caller knows that it exists.
+pub fn Ip.plus(ip: Ip, n: u64) -> Ip {
+    if n <= std.u64.MAX - ip.lo { return Ip { v6: ip.v6, hi: ip.hi, lo: ip.lo + n } }
+    Ip { v6: ip.v6, hi: ip.hi + 1, lo: n - (std.u64.MAX - ip.lo) - 1 }
+}
+
+priv fn Ip.previous(ip: Ip) -> Ip {
+    if ip.lo > 0 { Ip { v6: ip.v6, hi: ip.hi, lo: ip.lo - 1 } } else { Ip { v6: ip.v6, hi: ip.hi - 1, lo: std.u64.MAX } }
+}
+
+pub fn Span.has(s: Span, ip: Ip) -> bool { !ip.before(s.lo) && !s.hi.before(ip) }
+
+pub fn Span.covers(s: Span, inner: Span) -> bool { s.has(inner.lo) && s.has(inner.hi) }
+
+pub fn Span.meets(a: Span, b: Span) -> bool { !a.hi.before(b.lo) && !b.hi.before(a.lo) }
+
+/// How many addresses it has; the largest number when they do not fit in one.
+pub fn Span.count(s: Span) -> u64 {
+    let borrow: u64 = if s.hi.lo < s.lo.lo { 1 } else { 0 }
+    if s.hi.hi - s.lo.hi != borrow { return std.u64.MAX }
+    let gap = if borrow == 1 { std.u64.MAX - s.lo.lo + s.hi.lo + 1 } else { s.hi.lo - s.lo.lo }
+    sum(gap, 1)
+}
+
+/// Adds without going over the largest number.
+pub fn sum(a: u64, b: u64) -> u64 { if a > std.u64.MAX - b { std.u64.MAX } else { a + b } }
+
+/// `spans` sorted, with overlapping and adjacent ranges joined, so no address appears twice.
+pub fn merge(spans: [Span]) -> Vec<Span> {
+    let sorted = spans.to_vec()
+    sorted.sort_by { a, b => if a.lo.before(b.lo) { std.Ordering.Less } else if b.lo.before(a.lo) { std.Ordering.Greater } else { std.Ordering.Equal } }
+    let out: Vec<Span> = Vec.new()
+    for s in sorted {
+        let n = out.len()
+        // `s.lo` is not before the last start, so the address before it exists if they differ.
+        let joins = n > 0 && s.lo.v6 == out[n - 1].hi.v6 && (!out[n - 1].hi.before(s.lo) || out[n - 1].hi == s.lo.previous())
+        if joins {
+            if out[n - 1].hi.before(s.hi) { out[n - 1] = Span { lo: out[n - 1].lo, hi: s.hi } }
+        } else {
+            out.push(s)
+        }
+    }
+    out
+}
+
+/// The addresses of `spans` that are in none of `holes`. Both must come from [[merge]].
+pub fn subtract(spans: [Span], holes: [Span]) -> Vec<Span> {
+    let out: Vec<Span> = Vec.new()
+    for s in spans {
+        let lo = s.lo
+        let left = true
+        for h in holes {
+            if !left || !h.meets(Span { lo, hi: s.hi }) { continue }
+            if lo.before(h.lo) { out.push(Span { lo, hi: h.lo.previous() }) }
+            if h.hi.before(s.hi) { lo = h.hi.plus(1) } else { left = false }
+        }
+        if left { out.push(Span { lo, hi: s.hi }) }
+    }
+    out
+}
+
+/// The merged ranges of the rules that apply on `zone`.
+pub fn spans_on(places: [Place], zone: u32) -> Vec<Span> {
+    let out: Vec<Span> = Vec.new()
+    for p in places { if p.zone == 0 || p.zone == zone { out.push(p.span) } }
+    merge(out)
+}
+
+/// fe80::/10 (RFC 4291 section 2.5.6), where an address means nothing without its zone.
+pub fn link_local() -> Span {
+    Span { lo: Ip { v6: true, hi: 18338657682652659712, lo: 0 }, hi: Ip { v6: true, hi: 18356672081162141695, lo: std.u64.MAX } }
+}

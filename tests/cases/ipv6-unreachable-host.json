@@ -1,0 +1,58 @@
+{
+  "v": 1,
+  "name": "ipv6-unreachable-host",
+  "description": "No route to an IPv6 host is a typed error.",
+  "args": [
+    "scan",
+    "2001:db8::250",
+    "-p",
+    "80",
+    "--discover",
+    "none"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 1,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "2001:db8::250",
+          "-p",
+          "80",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_UNREACHABLE",
+        "message": "no route to host",
+        "hint": "Check that the network is reachable from this machine.",
+        "host": "2001:db8::250"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 1
+      }
+    ]
+  }
+}

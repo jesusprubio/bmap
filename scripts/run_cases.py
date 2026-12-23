@@ -45,12 +45,16 @@ def version_key(text):
     return tuple(int(n) for n in text.split("."))
 
 
+def family(spec):
+    return socket.AF_INET6 if ":" in spec.get("host", "") else socket.AF_INET
+
+
 class Listener:
     """A TCP service that says `banner` and then waits for the client to leave."""
 
     def __init__(self, spec):
         self.banner = spec.get("banner", "").encode()
-        self.sock = socket.socket()
+        self.sock = socket.socket(family(spec))
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind((spec.get("host", "127.0.0.1"), spec["port"]))
         self.sock.listen(64)
@@ -86,7 +90,7 @@ class UdpListener:
 
     def __init__(self, spec):
         self.spec, self.left_to_ignore, self.received = spec, spec.get("ignore_first", 0), 0
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock = socket.socket(family(spec), socket.SOCK_DGRAM)
         self.sock.bind((spec.get("host", "127.0.0.1"), spec["port"]))
         threading.Thread(target=self.serve, daemon=True).start()
 

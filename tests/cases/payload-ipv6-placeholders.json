@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "name": "payload-ipv6-placeholders",
+  "description": "{host} and {lhost} are IPv6 addresses in brackets.",
+  "args": [
+    "scan",
+    "2001:db8::10",
+    "-p",
+    "U:47195",
+    "--discover",
+    "none",
+    "--payload",
+    "text:{host} {lhost}"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "listen": [
+    {
+      "port": 47195,
+      "proto": "udp",
+      "host": "2001:db8::10",
+      "reply": "hi",
+      "only_hex": "5b323030313a6462383a3a31305d205b323030313a6462383a3a31305d"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "2001:db8::10",
+          "-p",
+          "U:47195",
+          "--discover",
+          "none",
+          "--payload",
+          "text:{host} {lhost}"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "2001:db8::10",
+        "port": 47195,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 29
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0,
+        "open_filtered": 0
+      }
+    ]
+  }
+}

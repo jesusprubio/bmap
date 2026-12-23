@@ -1,32 +1,9 @@
 namespace bmap
 
-/// The only C function that bmap declares. The standard library opens TCP and UDP sockets, but no
-/// ICMP ones. `std.sys.Net` sends, receives
-/// and closes. `shareable`: POSIX makes socket() safe to call from several threads.
-shareable extern service IcmpSocket {
-    fn open(domain: i32, kind: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket";
-}
-
-priv const PROTOCOL_ICMP: i32 = 1
-priv const KIND_RAW: i32 = 3
 priv const ECHO_REQUEST: u8 = 8
 priv const ECHO_REPLY: u8 = 0
-
-/// An IPv4 socket for pings. macOS gives everyone a datagram socket that can only ping, and so
-/// does Linux to the groups in `net.ipv4.ping_group_range`. Out of that range, Linux still gives
-/// a raw one to root, or with CAP_NET_RAW. The packets are the same.
-pub fn open_echo() -> std.os.Fd needs { IcmpSocket } fails { std.os.Errno } {
-    let first = try IcmpSocket.open(std.os.AF_INET, std.os.SOCK_DGRAM, PROTOCOL_ICMP)
-    match first {
-        .Ok(raw) => std.os.from_raw(raw),
-        .Err(e) => {
-            if !is_denied(e.code) { fail e }
-            std.os.from_raw(IcmpSocket.open(std.os.AF_INET, KIND_RAW, PROTOCOL_ICMP)?)
-        },
-    }
-}
-
-pub fn is_denied(code: i32) -> bool { code == std.os.EACCES || code == std.os.EPERM }
+priv const ECHO_REQUEST_V6: u8 = 128
+priv const ECHO_REPLY_V6: u8 = 129
 
 /// The Internet checksum (RFC 1071).
 priv fn checksum(bytes: [u8]) -> u64 {
@@ -36,32 +13,34 @@ priv fn checksum(bytes: [u8]) -> u64 {
     65535 - sum
 }
 
-/// An echo request (RFC 792). `token` is its data, and also its identifier and sequence number,
-/// though Linux writes an identifier of its own.
-pub fn echo_request(token: u64) -> std.bytes.Bytes {
+/// An echo request (RFC 792, and RFC 4443 section 4.1 for IPv6). `token` is its data, and also
+/// its identifier and sequence number, though Linux writes an identifier of its own. The system
+/// always computes the ICMPv6 checksum, which covers addresses that bmap does not know.
+pub fn echo_request(token: u64, v6: bool) -> std.bytes.Bytes {
+    let kind = if v6 { ECHO_REQUEST_V6 } else { ECHO_REQUEST }
     let body = std.bytes.Bytes.new()
     body.push_u32_be((token % 4294967296).to_u32())
     body.push_u64_be(token)
     let summed = std.bytes.Bytes.new()
-    summed.push_byte(ECHO_REQUEST)
+    summed.push_byte(kind)
     summed.push_byte(0)
     summed.push_u16_be(0)
     summed.push_bytes(body)
     let out = std.bytes.Bytes.new()
-    out.push_byte(ECHO_REQUEST)
+    out.push_byte(kind)
     out.push_byte(0)
-    out.push_u16_be(checksum(summed).to_u16())
+    out.push_u16_be(if v6 { 0 } else { checksum(summed).to_u16() })
     out.push_bytes(body)
     out
 }
 
-/// True when `packet` answers the request made with `token`. macOS and raw sockets see every ICMP
-/// packet of the machine, with its IPv4 header first.
-pub fn is_echo_reply(packet: [u8], token: u64) -> bool {
+/// True when `packet` answers the request made with `token`. Some sockets see every ICMP packet
+/// of the machine, and over IPv4 with its IP header first.
+pub fn is_echo_reply(packet: [u8], token: u64, v6: bool) -> bool {
     let at: u64 = 0
-    if packet.len() > 0 && packet[0] / 16 == 4 { at = (packet[0] % 16).to_u64() * 4 }
+    if !v6 && packet.len() > 0 && packet[0] / 16 == 4 { at = (packet[0] % 16).to_u64() * 4 }
     if packet.len() < at + 16 { return false }
-    if packet[at] != ECHO_REPLY || packet[at + 1] != 0 { return false }
+    if packet[at] != (if v6 { ECHO_REPLY_V6 } else { ECHO_REPLY }) || packet[at + 1] != 0 { return false }
     let got: u64 = 0
     for i in 8..16 { got = got * 256 + packet[at + i].to_u64() }
     got == token

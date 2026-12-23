@@ -196,8 +196,18 @@ priv fn apply_profile(mut o: Options, name: str) fails { Refusal } {
     else if name != "normal" { fail usage("--profile takes polite, normal or fast, got $name", DESCRIBE_HINT) }
 }
 
-/// A DNS server as `address:port`, port 53 unless given.
-priv fn parse_resolver(value: str) -> str fails { Refusal } {
+/// A DNS server as `address:port`, port 53 unless given. It keeps its zone as typed.
+pub fn parse_resolver(value: str) -> str fails { Refusal } {
+    let mark = try { value.find("%")? } catch { NotFound { .. } => value.len() }
+    if mark < value.len() {
+        let close = try { value.find("]")? } catch { NotFound { .. } => value.len() }
+        // Without brackets everything after the % is the zone.
+        if close > mark {
+            let bare = parse_resolver("${value[0..mark]}${value[close..value.len()]}")?
+            let end = try { bare.find("]")? } catch { NotFound { .. } => 0 }
+            if end > 0 && close > mark + 1 { return "${bare[0..end]}${value[mark..close]}${bare[end..bare.len()]}" }
+        }
+    }
     let plain = try std.sys.SocketAddr.parse_ip(value, 53)
     if plain is .Ok(a) { return a.text() }
     let full = try std.sys.SocketAddr.parse(value)

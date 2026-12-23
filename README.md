@@ -4,7 +4,7 @@
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.2.0.** What works today: TCP connect scans, UDP scans with payloads, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.0.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
 ## Install
 
@@ -32,6 +32,7 @@ $ bmap scan 192.0.2.10 --ports 22,80 --only all
 ```console
 $ bmap discover 192.168.1.0/24              # which hosts are up
 $ bmap discover 192.168.1.0/24 --discover icmp-echo  # the same with pings
+$ bmap scan 2001:db8::10 fe80::1%eth0      # IPv6 works everywhere
 $ bmap scan 10.0.0.0/24 -p all --budget 5m  # stops cleanly after five minutes
 $ bmap scan - < hosts.txt > results.ndjson  # targets from a file, results to a file
 $ bmap scan 10.0.0.0/24 --profile polite    # slow and gentle; also --profile fast
@@ -95,4 +96,4 @@ bmap is written by AI coding agents, with a human deciding the direction and rev
 
 ## Responsible use
 
-Only scan systems you own or are authorized to test. bmap refuses public ranges larger than `/24` unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.
+Only scan systems you own or are authorized to test. bmap refuses more than 256 public addresses (an IPv4 `/24`, an IPv6 `/120`) unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.
