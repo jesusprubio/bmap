@@ -380,10 +380,12 @@ Still to do: check each module's effects (`needs { … }`) against section 8 aut
 | linux-arm64 (static, musl) | `ubuntu-24.04-arm` | Built, all cases |
 | macos-arm64 | `macos-latest` | Built, all cases but the lab ones |
 | android-arm64 (Termux) | `ubuntu-latest` with the NDK | Built, not run |
-| macos-x86_64 | | Compiler 0.0.19 fails ("unsupported relocation with subtraction expression") |
-| windows-x86_64 | | No compiler binary yet |
+| macos-x86_64 | | Compiler 0.0.21 fails, as 0.0.19 did ("unsupported relocation with subtraction expression"), even with an empty program ([blood#179](https://github.com/anomalyco/blood/issues/179)) |
+| windows-x86_64 | | Not built yet. Tried once with 0.0.21, see below |
 
 Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3 or Armv8.2.
+
+**Windows**: 0.0.21 is the first compiler with a Windows binary, still experimental. On a `windows-2025` runner bmap passes the check and the unit tests, but it links only after adding `windows: Link { libs: ["iphlpapi", "ws2_32"] }` to `ffi` in `package.blood`. That binary passed 71 of the 85 cases that can run there. The other 14 failed: closed TCP and UDP ports look filtered, `icmp-echo` cannot open its socket, and `sigterm-ends-banner-wait` cannot pass because Windows has no SIGTERM. The rest were not investigated. It needs its own work before it is a target.
 
 ## 12. Roadmap
 
@@ -400,9 +402,9 @@ There is no v0.5.0: it was wireless, which is now out of scope (section 6.6).
 
 ## 13. Open questions (depend on the compiler)
 
-- **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
+- **Raw sockets and packet capture** (main risk): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So v0.4.0 does not depend on Blood on Linux. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
-- Intel macOS and Windows builds, blocked on the compiler (section 11).
-- TLS: is there a pure-Blood implementation, or do we parse only the ServerHello and certificate?
+- Intel macOS builds, blocked on the compiler. Windows ones no longer are, but they need changes in bmap (section 11).
+- TLS: Blood has its own implementation, the package `pkg/tls`, but its authors call it unaudited and not for production. It speaks TLS 1.3 only, and its client has no option to accept a certificate that does not validate, which a mapper needs for self-signed ones. It also asks for the `.Fs` capability, which bmap does not have. Do we use it, only its certificate parser (`Cert.parse`), or our own parser for the ServerHello and the certificate? In TLS 1.3 the certificate is encrypted, so reading it needs the key exchange.

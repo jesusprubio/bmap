@@ -8,9 +8,9 @@ permissions:
   contents: read
 
 env:
-  BLOOD_VERSION: "0.0.19"
-  # The v0.0.19 tag, so that the installer cannot change under us.
-  BLOOD_COMMIT: 2d107f137191b2c89b36998034017627a48fbf34
+  BLOOD_VERSION: "0.0.21"
+  # The v0.0.21 tag, so that the installer cannot change under us.
+  BLOOD_COMMIT: 37743b769c9addf5c6ed0357caede6d6e8979992
   # Run on CPUs older than x86-64-v3 and Armv8.2 too.
   BLOOD_CPU: generic
 

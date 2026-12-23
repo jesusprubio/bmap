@@ -12,7 +12,7 @@ The README above says what bmap is, what works and how to build it. This file on
 - Built-in payloads and signatures are written from public specifications (RFCs, protocol documents), with the reference in each entry. Never copy, translate or derive from other scanners' databases.
 - Every change in behaviour comes with new or updated literal cases in `tests/cases/` in the same pull request. Never delete or loosen a case to make a change pass without explaining why.
 - What a version cannot do is refused with `E_UNSUPPORTED`. Never accept a flag and ignore it, and never replace a technique by another one.
-- Before writing Blood, read its skill: `~/.blood/toolchains/v0.0.19/share/skill/SKILL.md` (installed with the compiler), and `blood guide <topic>`. Do not guess the syntax. The compiler version is pinned in `package.blood`.
+- Before writing Blood, read its skill: `~/.blood/toolchains/v0.0.21/share/skill/SKILL.md` (installed with the compiler), and `blood guide <topic>`. Do not guess the syntax. The compiler version is pinned in `package.blood`.
 - `src/generated.blood` comes from `schema/`, `data/` and `package.blood`. Edit those and run `python3 scripts/embed.py`.
 - Before every push, run `scripts/verify.sh` and push only if it ends with `verified`. It checks, lints and tests the code, runs the gate (`scripts/check.py`), builds, and runs the literal cases (as root on Linux, inside the test lab too).
 - Agents only create tags, and only when asked. Never create, edit or publish a GitHub release, by hand or from a workflow: the maintainer does it.
