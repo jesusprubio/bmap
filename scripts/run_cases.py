@@ -8,7 +8,8 @@
 Prints one JSON result per case: passed, failed, skipped (this machine does
 not meet `requires`) or pending (the case is for a later version). Fails if a
 case fails. With --merge, it also fails if a case ran on no machine at all.
---integration needs the real services of compose.yaml (`make up`).
+--integration needs the real services of compose.yaml (`make up`). It also fails
+if a case is skipped, because no other machine runs it.
 BMAP_LAB=1, set by scripts/lab.sh, says that the test lab is up.
 """
 import collections
@@ -131,10 +132,10 @@ def masked(event, ignore):
     """`event` as text, without the values of the fields in `ignore`. `a.b` is the member b of a."""
     event = dict(event)
     for name in ignore:
-        outer, _, inner = name.partition(".")
-        if inner and isinstance(event.get(outer), dict) and inner in event[outer]:
+        outer, dot, inner = name.partition(".")
+        if dot and isinstance(event.get(outer), dict) and inner in event[outer]:
             event[outer] = event[outer] | {inner: "*"}
-        elif not inner and outer in event:
+        elif not dot and outer in event:
             event[outer] = "*"
     return json.dumps(event, sort_keys=True)
 
@@ -231,14 +232,14 @@ def run(binary, case):
             one.close()
 
 
-def main(binary, cases="tests/cases"):
+def main(binary, cases="tests/cases", may_skip=True):
     with tempfile.TemporaryDirectory() as folder:
         # A copy that every user can run, for the cases with `run_as`.
         os.chmod(folder, 0o755)
-        return run_all(shutil.copy(binary, pathlib.Path(folder) / "bmap"), cases)
+        return run_all(shutil.copy(binary, pathlib.Path(folder) / "bmap"), cases, may_skip)
 
 
-def run_all(binary, cases):
+def run_all(binary, cases, may_skip):
     binary = str(binary)
     version = json.loads(subprocess.run([binary, "version"], capture_output=True, check=True).stdout)["version"]
     have, failed, count = conditions(), 0, collections.Counter()
@@ -256,7 +257,7 @@ def run_all(binary, cases):
         count[result["result"]] += 1
         print(json.dumps(result), flush=True)
     print(" ".join(f"{k}={v}" for k, v in sorted(count.items())), file=sys.stderr)
-    return 1 if count["failed"] or not count["passed"] else 0
+    return 1 if count["failed"] or not count["passed"] or (count["skipped"] and not may_skip) else 0
 
 
 def merge(paths):
@@ -278,7 +279,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--merge":
         sys.exit(merge(sys.argv[2:]))
     if len(sys.argv) == 3 and sys.argv[1] == "--integration":
-        sys.exit(main(sys.argv[2], "tests/integration"))
+        sys.exit(main(sys.argv[2], "tests/integration", may_skip=False))
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

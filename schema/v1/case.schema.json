@@ -64,7 +64,7 @@
         "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
         "ignore": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)?$" },
           "default": ["ts", "duration_ms", "rtt_ms"],
           "description": "Fields whose values are not compared (they must still be present if listed). `a.b` is the member b of the field a. The default is for events."
         },

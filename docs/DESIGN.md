@@ -385,7 +385,7 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 
 **The runner** (`scripts/run_cases.py`) runs every case against the real binary on every platform, and validates each printed line against the schema. `scripts/lab.sh` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
 
-**Integration tests** check bmap against real servers instead of the runner's own listeners. `compose.yaml` starts Mailpit (SMTP, POP3, HTTP), OpenSSH, MySQL and CoreDNS (UDP), on high ports of 127.0.0.1 only. The cases are in `tests/integration/`, with the same format, and expect the exact banners, so the images are pinned: update the version and the case together. `make up` starts the services, `make test-integration` runs the cases and `make down` removes everything. CI runs them on linux-x86_64. They do not count for the coverage of the gate.
+**Integration tests** check bmap against real servers instead of the runner's own listeners. `compose.yaml` starts Mailpit (SMTP, POP3, HTTP), OpenSSH, MySQL and CoreDNS (UDP), on high ports of 127.0.0.1 only. The cases are in `tests/integration/`, with the same format, and expect the exact banners, so the images are pinned: update the version and the case together. `make up` starts the services, `make test-integration` runs the cases and `make down` removes everything. CI runs them on linux-x86_64. A skipped case is a failure there, because no other machine runs it. They do not count for the coverage of the gate.
 
 Still to do: check each module's effects (`needs { … }`) against section 8 automatically.
 
