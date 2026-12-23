@@ -2,6 +2,8 @@
 
 Goal: the reference network mapper for AI agents: one tool for IP networks, from ARP to the application layer. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
 
+This document says how bmap works and why. What comes next is in the [issues](https://github.com/jesusprubio/bmap/issues), without a promised version.
+
 Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
 ## 1. Principles
@@ -100,7 +102,7 @@ Error codes (`error.code`):
 
 ## 5. Service detection order
 
-Today only step 1 exists; the rest is planned for v0.3.0. Section 6.4 lists the protocols and probes.
+Today only step 1 exists; the rest is planned. Section 6.4 lists the protocols and probes.
 
 1. **Passive banner**: read what the service says first (SSH, FTP, SMTP, POP3, IMAP, MySQL…).
 2. **Active probes**: a small built-in table, tried in order of likelihood for the port.
@@ -262,7 +264,7 @@ Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|e
 bmap maps IP networks. A technique belongs here when its targets are IP addresses or it finds them, so the same scope, rate limit and events apply to all of them.
 
 - **Devices on a Wi-Fi network** are in scope like on any other network: once connected, `arp`, `ndp` and `mdns` find them. An access point that isolates its clients may hide them.
-- **Wi-Fi access points** (`wifi-scan`) are not planned before 1.0. After that they may come back for Linux only, where the kernel answers over netlink (`nl80211`). Other systems would refuse with `E_UNSUPPORTED`.
+- **Wi-Fi access points** (`wifi-scan`) are not planned. They may come back, for Linux only, where the kernel answers over netlink (`nl80211`). Other systems would refuse with `E_UNSUPPORTED`.
 - **Wi-Fi monitor mode** (`wifi-beacons`, `wifi-clients`) is out. It needs special adapters, and it captures devices that nobody authorized bmap to map.
 - **Bluetooth** (Classic and Low Energy) is out. It has no IP targets, macOS only offers it through a system framework, and CI has no radio to test it.
 - **Intrusive techniques** are out: the idle (zombie) scan, SIP extension enumeration, HTTP path enumeration, DNS zone transfers, and trying every TLS version and cipher suite. They abuse a third host or insist on one service until it tells more than it should. Specific tools do that.
@@ -271,7 +273,7 @@ What is out of scope is unknown to the CLI (`E_USAGE`), not planned (`E_UNSUPPOR
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
-Planned for v0.3.0. bmap will identify AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
+Planned. bmap will identify AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
 
 | Category | Signals (examples) |
 |---|---|
@@ -388,17 +390,9 @@ Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3
 
 **Windows**: 0.0.21 is the first compiler with a Windows binary, still experimental. On a `windows-2025` runner bmap passes the check and the unit tests, but it links only after adding `windows: Link { libs: ["iphlpapi", "ws2_32"] }` to `ffi` in `package.blood`. That binary passed 71 of the 85 cases that can run there. The other 14 failed: closed TCP and UDP ports look filtered, `icmp-echo` cannot open its socket, and `sigterm-ends-banner-wait` cannot pass because Windows has no SIGTERM. The rest were not investigated. It needs its own work before it is a target.
 
-## 12. Roadmap
+## 12. Open questions
 
-What each version already has is in the [releases](https://github.com/jesusprubio/bmap/releases), and `bmap describe` says it for the installed one. This is what comes next. The issues of each version are in its [milestone](https://github.com/jesusprubio/bmap/milestones).
-
-- **v0.3.0, without root**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, `--detect agents`, local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`, `ws-discovery`) and `arp-cache`. It comes first because it works everywhere, Termux included.
-- **v0.4.0, raw packets**: `arp`, `ndp`, `icmp-timestamp`, `icmp-netmask`, `tcp-syn`, `tcp-ack`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto` and `dhcp`.
-- **v0.6.0, more coverage**: SCTP and more application protocols (FTP, SMTP, POP3, IMAP, SMB, RDP, databases, IoT and OT, RTSP).
-
-## 13. Open questions
-
-- **Raw sockets and packet capture** (main risk of v0.4.0): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So v0.4.0 does not depend on Blood on Linux. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
+- **Raw sockets and packet capture** (main risk of the raw-packet techniques): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So on Linux they do not depend on Blood. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
