@@ -385,6 +385,8 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 
 **The runner** (`scripts/run_cases.py`) runs every case against the real binary on every platform, and validates each printed line against the schema. `scripts/lab.sh` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
 
+**Integration tests** check bmap against real servers instead of the runner's own listeners. `compose.yaml` starts Mailpit (SMTP, POP3, HTTP), OpenSSH, MySQL and CoreDNS (UDP), on high ports of 127.0.0.1 only. The cases are in `tests/integration/`, with the same format, and expect the exact banners, so the images are pinned: update the version and the case together. `make up` starts the services, `make test-integration` runs the cases and `make down` removes everything. CI runs them on linux-x86_64. A skipped case is a failure there, because no other machine runs it. They do not count for the coverage of the gate.
+
 Still to do: check each module's effects (`needs { … }`) against section 8 automatically.
 
 **Rules for agents** (also in `AGENTS.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
@@ -392,12 +394,12 @@ Still to do: check each module's effects (`needs { … }`) against section 8 aut
 ## 11. CI / Releases
 
 - **`ci.yml`** (every PR and push): the gate, then `build.yml`.
-- **`build.yml`**: check, lint, unit tests, build, cases, and one downloadable artifact per platform.
+- **`build.yml`**: check, lint, unit tests, build, cases, integration tests with Docker, and one downloadable artifact per platform.
 - **`release.yml`** (tags `v*` and published releases): a tag runs the same builds and tests. A person publishes the release by hand, and the workflow then attaches the binaries and `SHA256SUMS` to it; it never creates one. The tag must match the version in `package.blood`.
 
 | Target | Runner | State |
 |---|---|---|
-| linux-x86_64 (static, musl) | `ubuntu-latest` | Built, all cases |
+| linux-x86_64 (static, musl) | `ubuntu-latest` | Built, all cases, integration tests |
 | linux-arm64 (static, musl) | `ubuntu-24.04-arm` | Built, all cases |
 | macos-arm64 | `macos-latest` | Built, all cases but the lab ones |
 | android-arm64 (Termux) | `ubuntu-latest` with the NDK | Built, not run |

@@ -1,0 +1,88 @@
+{
+  "v": 1,
+  "name": "udp-dns",
+  "description": "A real DNS server answers the built-in DNS payload, and a UDP port without a service is closed.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:15353,15354",
+    "--payload",
+    "builtin:dns-version-bind",
+    "--discover",
+    "none",
+    "--only",
+    "all"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 2,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:15353,15354",
+          "--payload",
+          "builtin:dns-version-bind",
+          "--discover",
+          "none",
+          "--only",
+          "all"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 15353,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "builtin",
+          "name": "dns-version-bind",
+          "size": 30
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 15354,
+        "proto": "udp",
+        "state": "closed",
+        "technique": "udp",
+        "reason": "icmp-port-unreachable",
+        "payload": {
+          "source": "builtin",
+          "name": "dns-version-bind",
+          "size": 30
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 1,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0,
+        "open_filtered": 0
+      }
+    ]
+  }
+}
