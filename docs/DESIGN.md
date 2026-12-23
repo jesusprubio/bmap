@@ -268,7 +268,7 @@ bmap maps IP networks. A technique belongs here when its targets are IP addresse
 - **Wi-Fi monitor mode** (`wifi-beacons`, `wifi-clients`) is out. It needs special adapters, and it captures devices that nobody authorized bmap to map.
 - **Bluetooth** (Classic and Low Energy) is out. It has no IP targets, macOS only offers it through a system framework, and CI has no radio to test it.
 
-The v1 contract (`bmap describe` and `bmap schema`) still names the `wifi` and `bt` commands, their techniques and their events. No version has implemented them: they are refused with `E_UNSUPPORTED`.
+`bmap wifi` and `bmap bt` are unknown commands (`E_USAGE`). Early versions listed them, their techniques and their events as planned, but none ever implemented them, so removing them did not change the schema version.
 
 ## 7. AI agent and service discovery (`--detect agents`)
 

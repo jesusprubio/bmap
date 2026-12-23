@@ -53,20 +53,6 @@
       "description": "Detailed fingerprint of one port.",
       "available": false,
       "since": "0.3.0"
-    },
-    {
-      "name": "wifi",
-      "args": "",
-      "description": "Maps Wi-Fi networks and devices.",
-      "available": false,
-      "since": "0.5.0"
-    },
-    {
-      "name": "bt",
-      "args": "",
-      "description": "Maps Bluetooth devices.",
-      "available": false,
-      "since": "0.5.0"
     }
   ],
   "targets": "IPv4 or IPv6 address, CIDR (10.0.0.0/24, 2001:db8::/120), range (10.0.0.1-20, 10.0.0.1-10.0.0.20, 2001:db8::1-2f, with the end in hexadecimal for IPv6) or hostname. A link-local address needs its interface: fe80::1%eth0, or fe80::%eth0/120. `-` reads targets from standard input.",
@@ -456,46 +442,6 @@
       "available": false,
       "since": "0.4.0",
       "description": "TCP ACK to a few ports."
-    },
-    {
-      "name": "wifi-scan",
-      "kind": "wifi",
-      "privileged": false,
-      "available": false,
-      "since": "0.5.0",
-      "description": "Networks seen by the system."
-    },
-    {
-      "name": "wifi-beacons",
-      "kind": "wifi",
-      "privileged": true,
-      "available": false,
-      "since": "0.5.0",
-      "description": "Beacon frames in monitor mode."
-    },
-    {
-      "name": "wifi-clients",
-      "kind": "wifi",
-      "privileged": true,
-      "available": false,
-      "since": "0.5.0",
-      "description": "Client devices in monitor mode."
-    },
-    {
-      "name": "ble-scan",
-      "kind": "bluetooth",
-      "privileged": false,
-      "available": false,
-      "since": "0.5.0",
-      "description": "Bluetooth Low Energy advertisements."
-    },
-    {
-      "name": "bt-inquiry",
-      "kind": "bluetooth",
-      "privileged": false,
-      "available": false,
-      "since": "0.5.0",
-      "description": "Bluetooth Classic inquiry."
     }
   ]
 }

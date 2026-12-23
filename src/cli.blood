@@ -75,7 +75,7 @@ pub fn default_options(args: [str]) -> Options {
 
 /// The commands bmap knows.
 pub fn commands() -> Vec<str> {
-    ["scan", "discover", "probe", "payloads", "techniques", "describe", "schema", "version", "wifi", "bt"]
+    ["scan", "discover", "probe", "payloads", "techniques", "describe", "schema", "version"]
 }
 
 /// Every flag the parser accepts. `scripts/check.py` compares this list with
@@ -174,7 +174,7 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
             if flag == "--profile" { apply_profile(mut o, value)? } else { given.push((flag, value)) }
         } else if o.command.len() == 0 {
             if !commands().contains(arg) {
-                fail usage("unknown command $arg", "Commands: scan, discover, probe, payloads, techniques, describe, schema, version, wifi, bt.")
+                fail usage("unknown command $arg", "Commands: scan, discover, probe, payloads, techniques, describe, schema, version.")
             }
             o.command = arg
         } else {

@@ -7,6 +7,7 @@ The README above says what bmap is, what works and how to build it. This file on
 - Everything in this repository is written in English: code, comments, identifiers, docs, commit messages, PR titles and descriptions, issues, and CI output.
 - The name is always written `bmap`, in lower case, also in prose and at the start of a sentence, like the other Blood tools.
 - The design lives in `docs/DESIGN.md`. Read it before changing behaviour, and keep it up to date.
+- bmap maps IP networks only, from ARP to the application layer. Do not add Wi-Fi or Bluetooth: section 6.6 of the design says what is out of scope and why.
 - Do not add an MCP server or any other wrapper around the CLI.
 - Never add attacks, exploits, credential guessing, cracking, deauthentication, injection, pairing, or vulnerability checks.
 - Built-in payloads and signatures are written from public specifications (RFCs, protocol documents), with the reference in each entry. Never copy, translate or derive from other scanners' databases.
@@ -15,5 +16,6 @@ The README above says what bmap is, what works and how to build it. This file on
 - Before writing Blood, read its skill: `~/.blood/toolchains/v0.0.21/share/skill/SKILL.md` (installed with the compiler), and `blood guide <topic>`. Do not guess the syntax. The compiler version is pinned in `package.blood`.
 - `src/generated.blood` comes from `schema/`, `data/` and `package.blood`. Edit those and run `python3 scripts/embed.py`.
 - Before every push, run `scripts/verify.sh` and push only if it ends with `verified`. It checks, lints and tests the code, runs the gate (`scripts/check.py`), builds, and runs the literal cases (as root on Linux, inside the test lab too).
+- When a change touches scanning, banners or payloads, also run `make up && make test-integration` (needs Docker) before the push. If you change an image version in `compose.yaml`, update its case in `tests/integration/` in the same pull request.
 - Agents only create tags, and only when asked. Never create, edit or publish a GitHub release, by hand or from a workflow: the maintainer does it.
 - Do not add a `CLAUDE.md` or `CLAUDE.local.md`: Claude Code would read it instead of this file.
