@@ -1,10 +1,10 @@
 # bmap
 
-**The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…), Wi-Fi, and Bluetooth. It maps; it never attacks.
+**The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks, from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…). It maps; it never attacks.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.2.3.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.3.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery and raw packets are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
 ## Install
 
@@ -73,7 +73,7 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer or medium (port scanners, ARP scanners, SIP scanners, Wi-Fi and Bluetooth tools) | Planned: one tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
+| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | Planned: one tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP and application protocols |
 | UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
