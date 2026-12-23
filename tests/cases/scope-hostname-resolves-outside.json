@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "name": "scope-hostname-resolves-outside",
+  "description": "A hostname is checked by the address it resolves to.",
+  "args": [
+    "scan",
+    "localhost",
+    "--scope",
+    "10.0.0.0/8"
+  ],
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "localhost (127.0.0.1) is outside --scope (10.0.0.0/8)",
+        "hint": "Add the target to --scope, or remove it from the targets."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}

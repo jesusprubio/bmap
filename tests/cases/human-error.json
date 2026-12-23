@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "name": "human-error",
+  "description": "--human prints text for people, errors included.",
+  "args": [
+    "scan",
+    "10.0.0.0/33",
+    "--human"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "text": "error E_TARGET: invalid target 10.0.0.0/33: prefix length must be 0-32\n  hint: Use an IP, a CIDR such as 10.0.0.0/24, a range such as 10.0.0.1-20, or a hostname.\nsummary open=0 closed=0 filtered=0 duration_ms=0 partial=false exit=2\n"
+  }
+}

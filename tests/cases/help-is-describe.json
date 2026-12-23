@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "name": "help-is-describe",
+  "description": "--help prints the contract as JSON.",
+  "args": [
+    "--help"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 0,
+    "json_file": "data/describe.json"
+  }
+}

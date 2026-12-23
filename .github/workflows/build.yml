@@ -1,0 +1,88 @@
+# Builds and tests every platform. Used by ci.yml and release.yml.
+name: build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.19"
+  # The v0.0.19 tag, so that the installer cannot change under us.
+  BLOOD_COMMIT: 2d107f137191b2c89b36998034017627a48fbf34
+  # Run on CPUs older than x86-64-v3 and Armv8.2 too.
+  BLOOD_CPU: generic
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, cases: lab }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, cases: lab }
+          - { name: macos-arm64, runner: macos-latest, target: aarch64-apple-darwin, cases: plain }
+          # Runs under Rosetta.
+          - { name: macos-x86_64, runner: macos-latest, target: x86_64-apple-darwin, cases: plain }
+          # Built only: no runner can execute it.
+          - { name: android-arm64, runner: ubuntu-latest, target: aarch64-linux-android28, cases: none }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "jsonschema[format]==4.26.0"
+      - name: Install Blood
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install the C library to link with
+        if: endsWith(matrix.target, '-musl')
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-dev
+      - name: Check, lint and unit tests
+        if: matrix.target != 'x86_64-apple-darwin' && matrix.cases != 'none'
+        run: blood check && blood lint && blood test
+      - name: Build
+        run: |
+          mkdir -p dist
+          ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-}" blood build --release --target "${{ matrix.target }}" -o dist/bmap
+      - name: Literal cases
+        if: matrix.cases == 'plain'
+        run: python scripts/run_cases.py dist/bmap | tee cases.ndjson
+      - name: Literal cases in the test lab
+        if: matrix.cases == 'lab'
+        run: sudo env "PATH=$PATH" scripts/lab.sh "$(command -v python)" scripts/run_cases.py dist/bmap | tee cases.ndjson
+      - name: Pack
+        run: tar -czf "bmap-${{ matrix.name }}.tar.gz" -C dist bmap -C .. README.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bmap-${{ matrix.name }}
+          path: bmap-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.cases != 'none'
+        with:
+          name: cases-${{ matrix.name }}
+          path: cases.ndjson
+          if-no-files-found: error
+
+  verified:
+    name: Every case ran somewhere (fail-closed)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "jsonschema[format]==4.26.0"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cases-*
+          path: reports
+      - run: python scripts/run_cases.py --merge reports/*/cases.ndjson

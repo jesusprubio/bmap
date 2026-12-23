@@ -18,13 +18,16 @@ warning. It checks:
 6. data/payloads.json: schema, unique names, valid hex, known placeholders,
    and the 1400-byte limit after expanding placeholders.
 7. No unknown files under tests/.
+8. src/generated.blood is up to date, and data/describe.json lists exactly
+   the flags, commands, exit codes and error codes that the code and the
+   schema have. Every flag is used by at least one case.
 
-Once the Blood implementation exists, a runner executes every case against
-the real binary on each platform and the same rules apply to its output.
+scripts/run_cases.py runs the cases against a real binary.
 """
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -105,7 +108,7 @@ for path in sorted((ROOT / "tests/fixtures").glob("*.ndjson")):
 
 # 3. Cases ----------------------------------------------------------------
 case_validator = Draft202012Validator(CASE)
-covered_errors, covered_exits = set(), set()
+covered_errors, covered_exits, used_args = set(), set(), set()
 for path in sorted((ROOT / "tests/cases").glob("*.json")):
     before = failures
     case = json.loads(path.read_text())
@@ -116,10 +119,20 @@ for path in sorted((ROOT / "tests/cases").glob("*.json")):
         continue
     if case["name"] != path.stem:
         fail(rel(path), f"name {case['name']!r} does not match the file name")
+    used_args |= {a.split("=")[0] for a in case["args"]}
     expect = case["expect"]
+    covered_exits.add(expect["exit"])
+    if "json_file" in expect and not (ROOT / expect["json_file"]).is_file():
+        fail(rel(path), f"no such file: {expect['json_file']}")
+    if "events" not in expect:
+        if failures == before:
+            ok(rel(path))
+        continue
+    projected = any(a.split("=")[0] == "--fields" for a in case["args"])
     events = expect["events"]
     for n, event in enumerate(events):
-        for e in event_errors(event)[:1]:
+        # --fields leaves out fields that the schema requires.
+        for e in [] if projected and event.get("type") in ("host", "port") else event_errors(event)[:1]:
             fail(rel(path), f"events/{n}/{describe(e)}")
         if event.get("type") == "error":
             covered_errors.add(event.get("code"))
@@ -128,7 +141,6 @@ for path in sorted((ROOT / "tests/cases").glob("*.json")):
         fail(rel(path), "must end with exactly one summary event")
     elif summaries[0].get("exit") != expect["exit"]:
         fail(rel(path), f"summary exit {summaries[0].get('exit')} != expect.exit {expect['exit']}")
-    covered_exits.add(expect["exit"])
     if failures == before:
         ok(rel(path))
 
@@ -209,6 +221,36 @@ for path in sorted((ROOT / "tests").rglob("*")):
         fail(rel(path), "unknown file under tests/ (allowed: fixtures/*.ndjson, cases/*.json)")
 if failures == before:
     ok("tests/ layout")
+
+# 8. The contract and the code say the same --------------------------------
+before = failures
+if subprocess.run([sys.executable, str(ROOT / "scripts/embed.py"), "--check"]).returncode:
+    fail("src/generated.blood", "out of date")
+contract = json.loads((ROOT / "data/describe.json").read_text())
+cli = (ROOT / "src/cli.blood").read_text()
+
+
+def listed(function):
+    """The string literals in the list that a function of src/cli.blood returns."""
+    body = re.search(rf"pub fn {function}\(\) -> Vec<str> \{{(.*?)\n\}}", cli, re.S).group(1)
+    return set(re.findall(r'"([^"]+)"', body))
+
+
+def same(what, documented, actual):
+    for name in sorted(documented ^ actual):
+        where = "the code or schema" if name in documented else "data/describe.json"
+        fail("contract", f"{what} {name} is missing in {where}")
+
+
+same("flag", {f["name"] for f in contract["flags"]}, listed("flags"))
+same("command", {c["name"] for c in contract["commands"]}, listed("commands"))
+same("exit code", set(contract["exit_codes"]), {str(c) for c in EXIT_CODES})
+same("error code", set(contract["error_codes"]), ERROR_CODES)
+for flag in contract["flags"]:
+    if not {flag["name"], flag.get("short")} & used_args:
+        fail("coverage", f"no case uses {flag['name']}")
+if failures == before:
+    ok(f"contract ({len(contract['flags'])} flags, {len(contract['commands'])} commands)")
 
 print(f"\n{'FAILED' if failures else 'PASSED'}: {failures} failure(s)")
 sys.exit(1 if failures else 0)

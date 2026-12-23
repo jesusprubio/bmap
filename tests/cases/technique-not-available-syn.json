@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "name": "technique-not-available-syn",
+  "description": "A technique this version lacks is refused, never replaced by another one.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "-t",
+    "syn"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 6,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_UNSUPPORTED",
+        "message": "technique syn is not available in this version",
+        "hint": "Run `bmap techniques` to see what this version supports.",
+        "technique": "syn"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 6
+      }
+    ]
+  }
+}

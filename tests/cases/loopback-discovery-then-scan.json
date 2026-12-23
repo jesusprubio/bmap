@@ -1,0 +1,93 @@
+{
+  "v": 1,
+  "name": "loopback-discovery-then-scan",
+  "description": "Discovery reports the host and the scan runs on hosts that are up.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "47103",
+    "--discover",
+    "tcp-connect:47103",
+    "--detect",
+    "none",
+    "--retries",
+    "0",
+    "--concurrency",
+    "4",
+    "--rate",
+    "50",
+    "--budget",
+    "30"
+  ],
+  "listen": [
+    {
+      "port": 47103
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "tcp-connect:47103",
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "47103",
+          "--discover",
+          "tcp-connect:47103",
+          "--detect",
+          "none",
+          "--retries",
+          "0",
+          "--concurrency",
+          "4",
+          "--rate",
+          "50",
+          "--budget",
+          "30"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "127.0.0.1",
+        "ip": "127.0.0.1",
+        "state": "up",
+        "technique": "tcp-connect:47103",
+        "reason": "connect-ok"
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47103,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

@@ -36,7 +36,7 @@ pub enum Outcome {
     Failed { what: str },
 }
 
-priv struct Reply { ms: u64, service: Option<Service> }
+priv struct Reply { ms: u64, service: Option<Service>, own_port: u16 }
 
 pub fn Control.stopped(c: Control) -> bool { c.stop.load(std.sync.Ordering.Acquire) != 0u64 }
 
@@ -97,14 +97,15 @@ priv fn listen_banner(fd: std.os.Fd, wait_ms: u64) -> Option<Service> needs { st
     if raw.len() == 0u64 { .None } else { .Some(identify(raw.view_of())) }
 }
 
-priv fn session(addr: std.sys.SocketAddr, c: Control, timeout_ms: u64) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms: u64) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     let t0 = std.sys.Clock.now()
     let limit = std.os.Timespec { sec: (timeout_ms / 1000u64).to_i64(), nsec: (timeout_ms % 1000u64 * NS_PER_MS).to_i64() }
     let fd = std.sys.Net.connect(addr, .Some(limit))?
     let ms = (std.sys.Clock.now() - t0) / NS_PER_MS
-    let service: Option<Service> = if c.banner { listen_banner(fd, c.allowed_ms(c.timeout_ms)) } else { .None }
+    let own_port = std.sys.Net.local_port(fd) ?? 0u16
+    let service: Option<Service> = if c.banner && own_port != addr_port { listen_banner(fd, c.allowed_ms(c.timeout_ms)) } else { .None }
     std.sys.Net.close_quiet(move fd)
-    Reply { ms, service }
+    Reply { ms, service, own_port }
 }
 
 /// Connects to one port, repeating after a timeout up to `--retries` times.
@@ -112,14 +113,21 @@ pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std
     let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
     let tries: u64 = 0u64
     let starved: u64 = 0u64
+    let echoes: u64 = 0u64
     loop {
         c.pace()
         let ms = c.allowed_ms(c.timeout_ms)
         if ms == 0u64 { return Outcome.Stopped }
         let t0 = std.sys.Clock.now()
-        let r = try session(addr, c, ms)
+        let r = try session(addr, port, c, ms)
         let e = match r {
-            .Ok(reply) => { return Outcome.Open { ms: reply.ms, service: reply.service } },
+            .Ok(reply) => {
+                // Scanning this machine, a socket whose own port is the target port connects to
+                // itself (RFC 9293 section 3.5, simultaneous open). Ask again from another port.
+                if reply.own_port == port && echoes < 5u64 { echoes = echoes + 1u64; continue }
+                if reply.own_port == port { return Outcome.Closed { ms: reply.ms } }
+                return Outcome.Open { ms: reply.ms, service: reply.service }
+            },
             .Err(e) => e,
         }
         let code: i32 = match e.kind {

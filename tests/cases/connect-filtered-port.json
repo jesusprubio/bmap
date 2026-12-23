@@ -1,0 +1,72 @@
+{
+  "v": 1,
+  "name": "connect-filtered-port",
+  "description": "A port that never answers is filtered after the retries.",
+  "args": [
+    "scan",
+    "192.0.2.77",
+    "-p",
+    "80",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--timeout",
+    "200ms",
+    "--retries",
+    "1"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "192.0.2.77",
+          "-p",
+          "80",
+          "--discover",
+          "none",
+          "--only",
+          "all",
+          "--timeout",
+          "200ms",
+          "--retries",
+          "1"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "192.0.2.77",
+        "port": 80,
+        "proto": "tcp",
+        "state": "filtered",
+        "technique": "connect",
+        "reason": "timeout"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 1,
+        "hosts_up": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

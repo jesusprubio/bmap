@@ -20,6 +20,26 @@
     "events": [
       {
         "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "192.0.2.250",
+          "-p",
+          "T:80",
+          "--discover",
+          "none",
+          "--timeout",
+          "200"
+        ]
+      },
+      {
+        "v": 1,
         "type": "error",
         "code": "E_UNREACHABLE",
         "message": "no route to host",
@@ -32,6 +52,7 @@
         "open": 0,
         "closed": 0,
         "filtered": 0,
+        "hosts_up": 0,
         "duration_ms": 0,
         "partial": false,
         "exit": 1

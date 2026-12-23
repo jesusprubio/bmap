@@ -2,8 +2,9 @@ name: ci
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
 
 permissions:
   contents: read
@@ -20,5 +21,5 @@ jobs:
       - run: pip install "jsonschema[format]==4.26.0"
       - run: python scripts/check.py
 
-  # The build matrix (linux, macos, windows, android/termux) is added when the
-  # Blood compiler is published. See docs/DESIGN.md, section "CI / Releases".
+  build:
+    uses: ./.github/workflows/build.yml

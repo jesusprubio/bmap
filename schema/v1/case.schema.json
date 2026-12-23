@@ -10,9 +10,24 @@
     "v": { "const": 1 },
     "name": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Must match the file name without .json." },
     "description": { "type": "string", "minLength": 10, "description": "What behaviour this case pins down, in one sentence." },
+    "since": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "First version that must pass this case. An older binary reports it as pending, never as passed." },
     "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments after `bmap`." },
     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables." },
     "stdin": { "type": "string", "description": "Text fed to stdin." },
+    "listen": {
+      "type": "array",
+      "description": "TCP services the runner starts for this case.",
+      "items": {
+        "type": "object",
+        "required": ["port"],
+        "additionalProperties": false,
+        "properties": {
+          "host": { "type": "string", "default": "127.0.0.1" },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "banner": { "type": "string", "description": "What the service sends when a client connects." }
+        }
+      }
+    },
     "requires": {
       "type": "array",
       "items": { "enum": ["unprivileged", "privileged", "lab", "no-network", "linux", "macos", "windows", "termux"] },
@@ -20,7 +35,8 @@
     },
     "expect": {
       "type": "object",
-      "required": ["exit", "events"],
+      "required": ["exit"],
+      "oneOf": [{ "required": ["events"] }, { "required": ["text"] }, { "required": ["json_file"] }],
       "additionalProperties": false,
       "properties": {
         "exit": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6] },
@@ -29,6 +45,8 @@
           "items": { "type": "object" },
           "description": "Every event bmap must print, each one a complete event valid against event.schema.json."
         },
+        "text": { "type": "string", "description": "The exact text bmap must print, for --human." },
+        "json_file": { "type": "string", "description": "For commands that print one JSON document: a file of this repository whose top-level members must all be in it, unchanged." },
         "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
         "ignore": {
           "type": "array",

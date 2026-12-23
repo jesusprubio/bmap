@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "name": "scope-flag-refuses-outside",
+  "description": "--scope refuses targets outside the allowlist.",
+  "args": [
+    "scan",
+    "10.0.1.5",
+    "--scope",
+    "10.0.0.0/24"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "10.0.1.5 is outside --scope (10.0.0.0/24)",
+        "hint": "Add the target to --scope, or remove it from the targets."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Runs every literal case in tests/cases/ against a bmap binary.
+
+    python3 scripts/run_cases.py ./bmap            run what this machine can
+    python3 scripts/run_cases.py --merge *.ndjson  join reports of several machines
+
+Prints one JSON result per case: passed, failed, skipped (this machine does
+not meet `requires`) or pending (the case is for a later version). Fails if a
+case fails. With --merge, it also fails if a case ran on no machine at all.
+BMAP_LAB=1, set by scripts/lab.sh, says that the test lab is up.
+"""
+import collections
+import json
+import os
+import pathlib
+import platform
+import socket
+import subprocess
+import sys
+import threading
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+EVENT = Draft202012Validator(json.loads((ROOT / "schema/v1/event.schema.json").read_text()), format_checker=FormatChecker())
+IGNORE = ["ts", "duration_ms", "rtt_ms"]
+
+
+def conditions():
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    have = {"no-network", "privileged" if root else "unprivileged"}
+    if "TERMUX_VERSION" in os.environ:
+        have.add("termux")
+    have.add({"Linux": "linux", "Darwin": "macos", "Windows": "windows"}.get(platform.system(), "unknown"))
+    if os.environ.get("BMAP_LAB") == "1":
+        have.add("lab")
+    return have
+
+
+def version_key(text):
+    return tuple(int(n) for n in text.split("."))
+
+
+class Listener:
+    """A TCP service that says `banner` and then waits for the client to leave."""
+
+    def __init__(self, spec):
+        self.banner = spec.get("banner", "").encode()
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind((spec.get("host", "127.0.0.1"), spec["port"]))
+        self.sock.listen(64)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.talk, args=(conn,), daemon=True).start()
+
+    def talk(self, conn):
+        try:
+            with conn:
+                conn.settimeout(10)
+                if self.banner:
+                    conn.sendall(self.banner)
+                conn.recv(1)
+        except OSError:
+            pass
+
+    def close(self):
+        self.sock.close()
+
+
+def masked(event, ignore):
+    return json.dumps({k: ("*" if k in ignore else v) for k, v in event.items()}, sort_keys=True)
+
+
+def judge(case, code, stdout):
+    """What is wrong with a run, as a list of sentences."""
+    expect, problems = case["expect"], []
+    if code != expect["exit"]:
+        problems.append(f"exit code {code}, expected {expect['exit']}")
+    if "text" in expect:
+        if stdout != expect["text"]:
+            problems.append(f"printed {stdout!r}, expected {expect['text']!r}")
+        return problems
+    if "json_file" in expect:
+        want, got = json.loads((ROOT / expect["json_file"]).read_text()), json.loads(stdout)
+        problems += [f"member {k!r} differs from {expect['json_file']}" for k in want if got.get(k) != want[k]]
+        return problems
+    events = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            problems.append(f"not JSON: {line!r}")
+            continue
+        events.append(event)
+        if not case_projects(case):
+            problems += [f"invalid event {line}: {e.message}" for e in EVENT.iter_errors(event)][:1]
+    ignore = expect.get("ignore", IGNORE)
+    got, want = [masked(e, ignore) for e in events], [masked(e, ignore) for e in expect["events"]]
+    if expect.get("only_listed", True):
+        same = got == want if expect.get("ordered") else collections.Counter(got) == collections.Counter(want)
+        if same:
+            return problems
+    missing = collections.Counter(want) - collections.Counter(got)
+    extra = collections.Counter(got) - collections.Counter(want)
+    problems += [f"missing event {e}" for e in missing.elements()]
+    if expect.get("only_listed", True):
+        problems += [f"unexpected event {e}" for e in extra.elements()]
+        if not missing and not extra:
+            problems.append("events are in another order")
+    return problems
+
+
+def case_projects(case):
+    """--fields leaves out fields that the schema requires."""
+    return any(a.split("=")[0] == "--fields" for a in case["args"])
+
+
+def run(binary, case):
+    listeners = []
+    try:
+        for spec in case.get("listen", []):
+            listeners.append(Listener(spec))
+        env = {k: v for k, v in os.environ.items() if k != "BMAP_SCOPE"} | case.get("env", {})
+        done = subprocess.run([binary, *case["args"]], input=case.get("stdin", "").encode(), env=env, capture_output=True, timeout=60)
+        problems = judge(case, done.returncode, done.stdout.decode())
+        if done.stderr:
+            problems.append(f"wrote to stderr: {done.stderr.decode(errors='replace')[:300]!r}")
+        return problems
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return [f"{type(e).__name__}: {e}"]
+    finally:
+        for one in listeners:
+            one.close()
+
+
+def main(binary):
+    binary = str(pathlib.Path(binary).resolve())
+    version = json.loads(subprocess.run([binary, "version"], capture_output=True, check=True).stdout)["version"]
+    have, failed, count = conditions(), 0, collections.Counter()
+    for path in sorted((ROOT / "tests/cases").glob("*.json")):
+        case = json.loads(path.read_text())
+        result = {"case": case["name"]}
+        lacking = sorted(set(case.get("requires", [])) - have)
+        if version_key(case.get("since", "0.0.0")) > version_key(version):
+            result |= {"result": "pending", "since": case["since"]}
+        elif lacking:
+            result |= {"result": "skipped", "lacking": lacking}
+        else:
+            problems = run(binary, case)
+            result |= {"result": "failed", "problems": problems} if problems else {"result": "passed"}
+        count[result["result"]] += 1
+        print(json.dumps(result), flush=True)
+    print(" ".join(f"{k}={v}" for k, v in sorted(count.items())), file=sys.stderr)
+    return 1 if count["failed"] or not count["passed"] else 0
+
+
+def merge(paths):
+    seen = collections.defaultdict(set)
+    for path in paths:
+        for line in pathlib.Path(path).read_text().splitlines():
+            one = json.loads(line)
+            seen[one["case"]].add(one["result"])
+    bad = 0
+    for name in sorted(p.stem for p in (ROOT / "tests/cases").glob("*.json")):
+        if "failed" in seen[name] or not seen[name] & {"passed", "pending"}:
+            bad += 1
+            print(f"FAIL {name}: {', '.join(sorted(seen[name])) or 'no result'} on every machine")
+    print(f"{len(seen)} cases, {bad} not verified")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "--merge":
+        sys.exit(merge(sys.argv[2:]))
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]))

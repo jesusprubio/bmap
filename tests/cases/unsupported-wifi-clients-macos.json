@@ -2,6 +2,7 @@
   "v": 1,
   "name": "unsupported-wifi-clients-macos",
   "description": "A technique the platform does not support fails with E_UNSUPPORTED and exit 6.",
+  "since": "0.5.0",
   "args": [
     "wifi",
     "--technique",

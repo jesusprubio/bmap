@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "name": "loopback-stdin-and-fields",
+  "description": "Targets come from standard input, and --fields trims port events but never the summary.",
+  "args": [
+    "scan",
+    "-",
+    "-p",
+    "47104",
+    "--discover",
+    "none",
+    "--detect",
+    "none",
+    "--fields",
+    "host,port"
+  ],
+  "stdin": "# office\n127.0.0.1\n127.0.0.1\n",
+  "listen": [
+    {
+      "port": 47104
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "-",
+          "-p",
+          "47104",
+          "--discover",
+          "none",
+          "--detect",
+          "none",
+          "--fields",
+          "host,port"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47104
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

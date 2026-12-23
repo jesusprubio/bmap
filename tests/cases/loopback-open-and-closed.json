@@ -1,0 +1,95 @@
+{
+  "v": 1,
+  "name": "loopback-open-and-closed",
+  "description": "A connect scan tells open from closed ports and reads the SSH banner.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "47100-47102",
+    "--exclude-ports",
+    "47102",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--technique",
+    "connect"
+  ],
+  "listen": [
+    {
+      "port": 47100,
+      "banner": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3\r\n"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 2,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "47100-47102",
+          "--exclude-ports",
+          "47102",
+          "--discover",
+          "none",
+          "--only",
+          "all",
+          "--technique",
+          "connect"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47100,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0,
+        "service": {
+          "name": "ssh",
+          "product": "OpenSSH",
+          "version": "9.6p1",
+          "banner": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3",
+          "confidence": 0.99,
+          "method": "banner"
+        }
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47101,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 1,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

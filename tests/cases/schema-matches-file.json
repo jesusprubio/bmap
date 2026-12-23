@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "name": "schema-matches-file",
+  "description": "bmap schema prints the schema of this repository.",
+  "args": [
+    "schema"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 0,
+    "json_file": "schema/v1/event.schema.json"
+  }
+}

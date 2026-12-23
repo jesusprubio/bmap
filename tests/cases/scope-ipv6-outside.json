@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "name": "scope-ipv6-outside",
+  "description": "An IPv6 target is outside an IPv4 allowlist.",
+  "args": [
+    "scan",
+    "2001:db8::1"
+  ],
+  "env": {
+    "BMAP_SCOPE": "10.0.0.0/8"
+  },
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "2001:db8::1 is outside BMAP_SCOPE (10.0.0.0/8)",
+        "hint": "BMAP_SCOPE is set by the operator; flags can only narrow it."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}

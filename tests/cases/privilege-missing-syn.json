@@ -2,6 +2,7 @@
   "v": 1,
   "name": "privilege-missing-syn",
   "description": "A privileged technique without privileges fails with E_PRIVILEGE and exit 6, without falling back.",
+  "since": "0.4.0",
   "args": [
     "scan",
     "192.0.2.10",

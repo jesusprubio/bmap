@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "name": "payloads-match-file",
+  "description": "bmap payloads prints the payload library of this repository.",
+  "args": [
+    "payloads"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 0,
+    "json_file": "data/payloads.json"
+  }
+}

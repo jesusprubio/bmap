@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "name": "concurrency-out-of-range",
+  "description": "--concurrency only accepts what the runtime can deliver.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "--concurrency",
+    "4096"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_USAGE",
+        "message": "--concurrency takes a number from 1 to 240, got 4096",
+        "hint": "Run `bmap describe` to list the flags of each command."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}
