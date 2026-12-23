@@ -103,7 +103,7 @@ make test-integration  # scan them
 make down              # remove them
 ```
 
-The Python scripts need `pip install "jsonschema[format]==4.26.0"`.
+They need Blood 0.0.19 in the `PATH`, and Python with `pip install "jsonschema[format]==4.26.0"`.
 
 ## Responsible use
 
