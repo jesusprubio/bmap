@@ -73,7 +73,7 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | Planned: one tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP and application protocols |
+| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | One tool and one output format for all of them. Today: TCP connect, UDP and ICMP echo. Planned: ARP, NDP, mDNS, raw TCP (SYN, FIN/NULL/Xmas, ACK…), SCTP and application protocols |
 | UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
@@ -86,7 +86,7 @@ bmap turns this around:
 | macOS arm64 | Built and tested in CI |
 | Android / Termux arm64 | Built in CI, not tested on a device yet. [How to try it](#try-it-in-termux) |
 | macOS x86_64 | Not available: compiler 0.0.19 fails to generate code for it |
-| Windows | Not available: there is no Blood compiler binary for Windows yet |
+| Windows | Not available yet: bmap uses compiler 0.0.19, and the first with a Windows binary is 0.0.21 |
 
 Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux systems that do not allow them to every user. `bmap techniques` lists what each version can do.
 
@@ -103,7 +103,7 @@ make test-integration  # scan them
 make down              # remove them
 ```
 
-The Python scripts need `pip install "jsonschema[format]==4.26.0"`.
+They need Blood 0.0.19 in the `PATH`, and Python with `pip install "jsonschema[format]==4.26.0"`.
 
 ## Responsible use
 

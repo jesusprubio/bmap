@@ -7,6 +7,7 @@ The README above says what bmap is, what works and how to build it. This file on
 - Everything in this repository is written in English: code, comments, identifiers, docs, commit messages, PR titles and descriptions, issues, and CI output.
 - The name is always written `bmap`, in lower case, also in prose and at the start of a sentence, like the other Blood tools.
 - The design lives in `docs/DESIGN.md`. Read it before changing behaviour, and keep it up to date.
+- bmap maps IP networks only, from ARP to the application layer. Do not add Wi-Fi or Bluetooth: section 6.6 of the design says what is out of scope and why.
 - Do not add an MCP server or any other wrapper around the CLI.
 - Never add attacks, exploits, credential guessing, cracking, deauthentication, injection, pairing, or vulnerability checks.
 - Built-in payloads and signatures are written from public specifications (RFCs, protocol documents), with the reference in each entry. Never copy, translate or derive from other scanners' databases.
