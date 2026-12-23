@@ -1,6 +1,6 @@
 # bmap — Design
 
-Goal: the reference network mapper for AI agents: IP networks, from ARP to the application layer. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
+Goal: the reference network mapper for AI agents: one tool for IP networks, from ARP to the application layer. bmap **maps**: it finds and identifies what is there. It does not attack, crack, or exploit.
 
 Every decision is checked against one question: *can an agent use it correctly on the first try, with as few tokens as possible?*
 
@@ -14,31 +14,31 @@ Every decision is checked against one question: *can an agent use it correctly o
 6. **Deterministic and non-interactive.** No prompts and no TTY output. The plan of a run (which probes, and in which order they are handed to the workers) depends only on the arguments. Events are printed as probes finish (principle 5), so their order is only reproducible with `--concurrency 1`.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
-9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
+9. **Least privilege.** The techniques that work today need no root (TCP connect, UDP, and pings on most systems, see section 6.1), and application probes will not either, so they work in Termux and in containers. Raw-packet techniques (ARP, NDP, SYN…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary never touches the filesystem.
 10. **Traditional techniques, agent-friendly output.** bmap covers the classic techniques at every layer (section 6). What changes is the output: every result says which technique produced it and why (`technique`, `reason`), so an agent can reason about it without knowing scanner internals.
 11. **Map only.** bmap never deauthenticates, injects, cracks, guesses credentials, pairs, logs in, or exploits, and it does not check for vulnerabilities. `--intrusive` only widens *discovery* (enumeration), never goes beyond mapping.
 
 ## 2. Commands
 
+This section describes the full design. `bmap describe` says what the installed version accepts; the rest is refused with `E_UNSUPPORTED` or `E_USAGE`, never ignored.
+
 | Command | What it does |
 |---|---|
 | `bmap scan <targets>` | Port scan plus service detection |
-| `bmap discover <targets>` | Host discovery only (ARP, ICMP, TCP/UDP pings), no port scan |
-| `bmap probe <host:port>` | Detailed fingerprint of a single port |
+| `bmap discover <targets>` | Host discovery only, no port scan. Today: TCP connect and ping. Planned: ARP, NDP, UDP and the rest of section 6.1 |
+| `bmap probe <host:port>` | Detailed fingerprint of a single port. Planned |
 | `bmap payloads [name]` | Built-in payload library as JSON: name, protocol, ports, bytes, description, and the specification it was written from |
-| `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
+| `bmap techniques` | Every technique as JSON: whether this version has it, since when, and whether it needs privileges |
 | `bmap describe` | The CLI contract as JSON (its schema: `schema/v1/describe.schema.json`) |
 | `bmap schema [event]` | JSON Schema for the events: the content of `schema/v1/event.schema.json`, in one line to save tokens |
 | `bmap version` | `{"version":"…","commit":"…","schema":1,"platform":"…"}`. `commit` is the one that was built (in a pull request, GitHub's merge commit), and `unknown` in builds made outside CI |
 
 ### Main `scan` flags
 
-This section describes the full design. `bmap describe` says what the installed version accepts; the rest is refused with `E_UNSUPPORTED` or `E_USAGE`, never ignored.
-
 - Targets: IP, CIDR, hostname, or ranges (`10.0.0.1-20`). `-` reads from stdin.
 - `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default, our own list), `all`; `top1000` once we have our own measurements. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`). `top100` is a list of TCP ports, so `U:top100` is refused.
 - `--technique` / `-t`: one or more port scan techniques (section 6.3). By default, the ports decide: `connect` for TCP and `udp` for UDP. When given, it must match them: UDP ports without `udp`, or the other way round, are `E_USAGE`.
-- `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
+- `--discover`: host discovery techniques (section 6.1). Default: `tcp-connect:80,443`, also as root, because raw packets are used only when asked for (principle 9). `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
 - IPv6 works wherever IPv4 does: targets, `--exclude`, `--scope`, `BMAP_SCOPE`, `--resolver`, `--rdns`, discovery, scans and payloads. Networks are `2001:db8::/120` and ranges `2001:db8::1-2001:db8::2f`, or `2001:db8::1-2f`, where the end is the last group: one to four hexadecimal digits, and nothing else. A network with more than 16777216 addresses, such as a `/64`, is refused with `E_TARGET`, because it cannot be tried address by address.
 - A link-local address (`fe80::/10`) needs its zone, the interface it is on: `fe80::1%eth0`, `fe80::%eth0/120`. The zone stays in `host` and `ip`. A rule without a zone covers every one, and a zone in any other address is refused, also in `--resolver`.
@@ -48,10 +48,10 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--resolver <address[:port]>`: DNS servers to ask instead of the system resolver. `--ip-version 4|6|4,6` and `--all-ips` choose which addresses of a hostname to scan. `--rdns` adds PTR names to `host` events; it needs `--resolver`, because the standard library has no reverse lookups.
 
 There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and bmap needs no access to the filesystem.
-- `--detect none|banner|full|agents` (default `banner`).
+- `--detect none|banner|full|agents` (default `banner`). `full` and `agents` are planned.
 - `--payload [<port-spec>=]<payload>`: what to send to UDP ports (later also to TCP ports after connecting; until then `T:` is refused). Repeatable. See section 6.5.
-- `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
-- `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
+- `--show-response`: (planned) adds the first bytes of each reply (`response`, hex) to the `port` event.
+- `--intrusive`: (planned) allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
 - `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). It counts from the start, so it covers name lookups and banners too. When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. One exception: the system resolver cannot be interrupted, so a lookup in progress ends first; with `--resolver` the limit is exact. SIGINT and SIGTERM also end with a partial summary.
@@ -61,11 +61,11 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 
 | `type` | Fields |
 |---|---|
-| `start` | `targets`, `ports`, `ts`, `args` |
-| `host` | `host`, `ip`, `state` (`up`/`down`/`unknown`), `mac?`, `vendor?`, `technique`, `reason` |
-| `port` | `host`, `ip?` (when `host` is a name), `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason`, `service?`, `ai?`, `rtt_ms` |
-| `error` | `code`, `message`, `hint?`, `host?`, `port?` |
-| `summary` | `open`, `closed`, `filtered`, `open_filtered?` (UDP ports that said nothing), `hosts_up`, `duration_ms`, `partial`, `exit` |
+| `start` | `targets`, `ports`, `ts`, `techniques?`, `args?` |
+| `host` | `host`, `ip?`, `state` (`up`/`down`/`unknown`), `mac?`, `vendor?`, `names?`, `technique`, `reason?` |
+| `port` | `host`, `ip?` (when `host` is a name), `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason?`, `service?`, `ai?`, `payload?`, `response?`, `rtt_ms?` |
+| `error` | `code`, `message`, `hint?`, `host?`, `port?`, `technique?` |
+| `summary` | `open`, `closed`, `filtered`, `open_filtered?` (UDP ports that said nothing), `hosts_up?`, `duration_ms`, `partial`, `exit` |
 
 `service`: `name`, `product?`, `version?`, `tls?{version,cn,san,alpn}`, `banner?` (truncated to 256 bytes, escaped), `confidence` (0–1), `method` (`banner`/`probe`/`port-guess`), and per-protocol details (`http?`, `sip?`, `dns?`, `snmp?`, … see section 6.4).
 
@@ -112,7 +112,7 @@ Section 6.4 lists the protocols and probes.
 
 bmap covers the traditional techniques of the classic scanners, from layer 2 to the application layer. Each one has a stable name (used in `--technique`, `--discover`, and the `technique` field of the output).
 
-The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` on Linux/macOS/Termux with root, Npcap on Windows). `bmap techniques` reports which ones are usable right now.
+The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` on Linux/macOS/Termux with root, Npcap on Windows). `bmap techniques` lists which ones this version has; it does not check the privileges of the process.
 
 ### 6.1 Host discovery (layers 2 and 3)
 
@@ -198,7 +198,7 @@ After a port is found open, bmap identifies the service with a passive banner, p
 | RTSP | `OPTIONS` | `rtsp{server,methods}` | — |
 | AI services | See section 7 | `ai{…}` | — |
 
-Signatures and probes live in a data file embedded at compile time, readable and easy to extend.
+Today only banners are read, by the rules in `src/banner.blood`. Active probes and their signatures are planned, in a data file embedded at compile time, readable and easy to extend.
 
 ### 6.5 Custom payloads
 
@@ -272,7 +272,7 @@ bmap maps IP networks. A technique belongs here when its targets are IP addresse
 
 ## 7. AI agent and service discovery (`--detect agents`)
 
-bmap identifies AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
+Planned for v0.3.0. bmap will identify AI infrastructure on the network: agents, MCP servers, and model endpoints. Examples include shadow AI, exposed Ollama instances, and MCP servers without authentication.
 
 | Category | Signals (examples) |
 |---|---|
@@ -321,7 +321,6 @@ src/
 ```
 
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery).
-
 
 bmap declares three C functions, for what the standard library does not offer: `socket()` for ICMP, `if_nametoindex()` for IPv6 zones, and `getsockname()` for `{lhost}`. They live in `src/system.blood` as the service `System`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
 
@@ -389,13 +388,13 @@ Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3
 
 ## 12. Roadmap
 
-Unprivileged techniques come first, because they work everywhere (Termux without root included).
+Unprivileged techniques come first, because they work everywhere (Termux without root included). Everything up to v0.2.2 is released; v0.2.3 only fixed bugs.
 
 - **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
 - **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads).
 - **v0.2.2**: `icmp-echo` discovery, IPv6 everywhere, `commit` in `version`, a schema for `describe`.
-- **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
-- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`, over IPv4 and IPv6.
+- **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`, `ws-discovery`), `arp-cache`.
+- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`, `dhcp`, over IPv4 and IPv6.
 - **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
 
 There is no v0.5.0: it was wireless, which is now out of scope (section 6.6).

@@ -73,7 +73,7 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | One tool and one output format for all of them. Today: TCP connect, UDP and ICMP echo. Planned: ARP, NDP, mDNS, raw TCP (SYN, FIN/NULL/Xmas, ACK…), SCTP and application protocols |
+| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | One tool and one output format for all of them. Today: TCP connect, UDP and ICMP echo. Planned: application protocols, mDNS, ARP, NDP, raw TCP (SYN, FIN/NULL/Xmas, ACK…) and SCTP |
 | UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
@@ -88,7 +88,7 @@ bmap turns this around:
 | macOS x86_64 | Not available: compiler 0.0.21 fails to generate code for it |
 | Windows | Not available yet: compiler 0.0.21 can build it, but closed ports look filtered and pings do not work |
 
-Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux systems that do not allow them to every user. `bmap techniques` lists what each version can do.
+Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux systems that do not allow them to every user. `bmap techniques` lists what the installed version can do.
 
 ## Built by agents
 
