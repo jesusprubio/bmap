@@ -63,7 +63,7 @@ Nothing in v0.1.0 needs root. `bmap techniques` lists what each version can do.
 
 ## Built by agents
 
-BMap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`CLAUDE.md`](CLAUDE.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
+BMap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`AGENTS.md`](AGENTS.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
 
 ## Responsible use
 

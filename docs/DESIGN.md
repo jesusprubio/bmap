@@ -360,7 +360,7 @@ BMap is built by agents, so a change is accepted by checks, not by trust. The ga
 
 Still to do: check each module's effects (`needs { … }`) against section 8 automatically.
 
-**Rules for agents** (also in `CLAUDE.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
+**Rules for agents** (also in `AGENTS.md`): every change in behaviour comes with new or updated cases in the same pull request; cases are never deleted or loosened to make a change pass without saying why in the pull request.
 
 ## 11. CI / Releases
 
