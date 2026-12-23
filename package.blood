@@ -4,7 +4,7 @@ Package {
     version: "0.2.3"
     src: "src"
     entry: "bmap.main"
-    toolchain: "0.0.19"
+    toolchain: "0.0.21"
     // Only the capabilities a network mapper needs. No filesystem access.
     caps: [.Net, .Stdio, .Env, .Clock, .Scheduler, .Process]
     // Three C functions, all in src/system.blood. scripts/check.py accepts no other.

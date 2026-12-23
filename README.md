@@ -16,7 +16,7 @@ curl -fsSL https://github.com/jesusprubio/bmap/releases/latest/download/install.
 
 It installs in `~/.local/bin`, or in `$PREFIX/bin` in Termux; set `BMAP_INSTALL_DIR` before `sh` to change it. For another version, end the line with `sh -s -- --version 0.2.0`. Run it again to update.
 
-The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.21 and run `blood build --release -o bmap`.
 
 ## Try it
 
@@ -85,8 +85,8 @@ bmap turns this around:
 | Linux x86_64 and arm64 | Static binary, no dependencies. Every test case runs in CI |
 | macOS arm64 | Built and tested in CI |
 | Android / Termux arm64 | Built in CI, not tested on a device yet. [How to try it](#try-it-in-termux) |
-| macOS x86_64 | Not available: compiler 0.0.19 fails to generate code for it |
-| Windows | Not available yet: bmap uses compiler 0.0.19, and the first with a Windows binary is 0.0.21 |
+| macOS x86_64 | Not available: compiler 0.0.21 fails to generate code for it |
+| Windows | Not available yet: compiler 0.0.21 can build it, but closed ports look filtered and pings do not work |
 
 Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux systems that do not allow them to every user. `bmap techniques` lists what each version can do.
 
@@ -103,7 +103,7 @@ make test-integration  # scan them
 make down              # remove them
 ```
 
-They need Blood 0.0.19 in the `PATH`, and Python with `pip install "jsonschema[format]==4.26.0"`.
+They need Blood 0.0.21 in the `PATH`, and Python with `pip install "jsonschema[format]==4.26.0"`.
 
 ## Responsible use
 
