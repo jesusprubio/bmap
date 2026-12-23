@@ -1,0 +1,5 @@
+namespace bmap
+
+/// The git commit of the build. CI writes it with `scripts/embed.py --commit`; other builds do
+/// not know theirs.
+pub const COMMIT: str = "unknown"

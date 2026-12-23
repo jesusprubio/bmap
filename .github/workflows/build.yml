@@ -51,7 +51,10 @@ jobs:
         if: matrix.cases != 'none'
         run: blood check && blood lint && blood test
       - name: Build
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          python scripts/embed.py --commit "$COMMIT"
           mkdir -p dist
           ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-}" blood build --release --target "${{ matrix.target }}" -o dist/bmap
       - name: Literal cases
@@ -64,11 +67,14 @@ jobs:
         run: tar -czf "bmap-${{ matrix.name }}.tar.gz" -C dist bmap -C .. README.md LICENSE
       - name: Install from the archive
         if: matrix.cases != 'none'
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir from && cp bmap-*.tar.gz from/
           (cd from && shasum -a 256 bmap-*.tar.gz > SHA256SUMS)
           BMAP_INSTALL_DIR="$RUNNER_TEMP/bin" sh -s -- --from from < install.sh
-          "$RUNNER_TEMP/bin/bmap" version
+          "$RUNNER_TEMP/bin/bmap" version | tee version.json
+          grep -qF "\"commit\":\"$COMMIT\"" version.json
       - uses: actions/upload-artifact@v4
         with:
           name: bmap-${{ matrix.name }}

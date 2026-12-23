@@ -10,6 +10,7 @@
   ],
   "expect": {
     "exit": 0,
-    "json_file": "data/describe.json"
+    "json_file": "data/describe.json",
+    "schema_file": "schema/v1/describe.schema.json"
   }
 }

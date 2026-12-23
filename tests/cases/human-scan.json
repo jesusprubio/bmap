@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "name": "human-scan",
+  "description": "--human prints one line per result as it is known, with the same data as the JSON.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "::1",
+    "-p",
+    "47190,47191",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--concurrency",
+    "1",
+    "--human"
+  ],
+  "requires": [],
+  "listen": [
+    {
+      "port": 47190,
+      "banner": "SSH-2.0-OpenSSH_9.6p1\r\n"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "text": "start targets=2 ports=2 ts=2026-01-01T00:00:00Z techniques=[\"connect\"] args=[\"scan\",\"127.0.0.1\",\"::1\",\"-p\",\"47190,47191\",\"--discover\",\"none\",\"--only\",\"all\",\"--concurrency\",\"1\",\"--human\"]\n127.0.0.1                47190/tcp  open      connect-ok technique=connect rtt_ms=0 service={\"name\":\"ssh\",\"product\":\"OpenSSH\",\"version\":\"9.6p1\",\"banner\":\"SSH-2.0-OpenSSH_9.6p1\",\"confidence\":0.99,\"method\":\"banner\"}\n::1                      47190/tcp  closed    connect-refused technique=connect rtt_ms=0\n127.0.0.1                47191/tcp  closed    connect-refused technique=connect rtt_ms=0\n::1                      47191/tcp  closed    connect-refused technique=connect rtt_ms=0\nsummary open=1 closed=3 filtered=0 hosts_up=2 duration_ms=0 partial=false exit=0\n",
+    "ignore": [
+      "ts",
+      "rtt_ms",
+      "duration_ms"
+    ]
+  }
+}

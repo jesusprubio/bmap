@@ -46,7 +46,7 @@
     "expect": {
       "type": "object",
       "required": ["exit"],
-      "oneOf": [{ "required": ["events"] }, { "required": ["text"] }, { "required": ["json_file"] }],
+      "oneOf": [{ "required": ["events"] }, { "required": ["text"] }, { "required": ["json_file"] }, { "required": ["json"] }],
       "additionalProperties": false,
       "properties": {
         "exit": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6] },
@@ -55,15 +55,17 @@
           "items": { "type": "object" },
           "description": "Every event bmap must print, each one a complete event valid against event.schema.json."
         },
-        "text": { "type": "string", "description": "The exact text bmap must print, for --human." },
+        "text": { "type": "string", "description": "The exact text bmap must print, for --human. The values of the fields in `ignore` are not compared; none is ignored by default." },
         "json_file": { "type": "string", "description": "For commands that print one JSON document: a file of this repository whose top-level members must all be in it, unchanged." },
+        "json": { "type": "object", "description": "For commands that print one JSON document: the exact document. The values of the members in `ignore` are not compared; none is ignored by default." },
+        "schema_file": { "type": "string", "description": "With json or json_file: a JSON Schema of this repository that the document must follow." },
         "within_ms": { "type": "integer", "minimum": 1, "description": "The most that the whole run may take. Leave a wide margin for slow machines." },
         "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
         "ignore": {
           "type": "array",
           "items": { "type": "string" },
           "default": ["ts", "duration_ms", "rtt_ms"],
-          "description": "Fields whose values are not compared (they must still be present if listed in the event)."
+          "description": "Fields whose values are not compared (they must still be present if listed). The default is for events."
         },
         "only_listed": { "type": "boolean", "default": true, "description": "true if bmap must print no events other than those listed." }
       }

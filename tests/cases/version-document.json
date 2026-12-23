@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "name": "version-document",
+  "description": "version says which build this is. A build made outside CI has the commit unknown.",
+  "args": [
+    "version"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 0,
+    "json": {
+      "v": 1,
+      "version": "0.0.0",
+      "commit": "unknown",
+      "schema": 1,
+      "platform": "linux"
+    },
+    "ignore": [
+      "version",
+      "commit",
+      "platform"
+    ]
+  }
+}
