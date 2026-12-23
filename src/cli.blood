@@ -131,6 +131,9 @@ priv fn parse_count(flag: str, value: str, min: u64, max: u64) -> u64 fails { Re
     n
 }
 
+/// The flags that take no value.
+priv fn switches() -> Vec<str> { ["--help", "--i-have-authorization", "--human", "--all-ips", "--rdns"] }
+
 /// Parses the arguments after `bmap`.
 pub fn parse(args: [str]) -> Options fails { Refusal } {
     let o = default_options(args)
@@ -153,6 +156,8 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
             if !known_flags.contains(flag) {
                 fail usage("unknown flag $name", DESCRIBE_HINT)
             }
+            // `--i-have-authorization=no` must never authorize anything.
+            if inline_value is .Some(_) && switches().contains(flag) { fail usage("flag $flag takes no value", DESCRIBE_HINT) }
             if flag == "--help" { o.command = "describe"; continue }
             if flag == "--i-have-authorization" { o.authorized = true; continue }
             if flag == "--human" { o.human = true; continue }
