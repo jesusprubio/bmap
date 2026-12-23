@@ -94,6 +94,17 @@ Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux
 
 bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`AGENTS.md`](AGENTS.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
 
+## Tests
+
+```sh
+make test              # checks, unit tests and literal cases
+make up                # start real services with Docker (SMTP, POP3, HTTP, SSH, MySQL, DNS)
+make test-integration  # scan them
+make down              # remove them
+```
+
+The Python scripts need `pip install "jsonschema[format]==4.26.0"`.
+
 ## Responsible use
 
 Only scan systems you own or are authorized to test. bmap refuses more than 256 public addresses (an IPv4 `/24`, an IPv6 `/120`) unless you pass `--i-have-authorization`, sends at most 1000 probes per second by default, and never leaves the allowlist in `BMAP_SCOPE`.

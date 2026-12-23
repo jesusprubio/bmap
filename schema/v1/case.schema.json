@@ -66,7 +66,7 @@
           "type": "array",
           "items": { "type": "string" },
           "default": ["ts", "duration_ms", "rtt_ms"],
-          "description": "Fields whose values are not compared (they must still be present if listed). The default is for events."
+          "description": "Fields whose values are not compared (they must still be present if listed). `a.b` is the member b of the field a. The default is for events."
         },
         "only_listed": { "type": "boolean", "default": true, "description": "true if bmap must print no events other than those listed." }
       }

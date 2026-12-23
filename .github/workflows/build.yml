@@ -62,6 +62,9 @@ jobs:
       - name: Literal cases in the test lab
         if: matrix.cases == 'lab'
         run: sudo env "PATH=$PATH" scripts/lab.sh "$(command -v python)" scripts/run_cases.py dist/bmap | tee cases.ndjson
+      - name: Integration tests with real services
+        if: matrix.name == 'linux-x86_64'
+        run: make up && make test-integration BMAP=dist/bmap
       - name: Pack
         run: tar -czf "bmap-${{ matrix.name }}.tar.gz" -C dist bmap -C .. README.md LICENSE
       - name: Install from the archive

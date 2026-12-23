@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "name": "mysql-version",
+  "description": "A real MySQL server is identified with its version. Its banner has random bytes in every connection, so only the banner is not compared.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "T:13306",
+    "--discover",
+    "none",
+    "--only",
+    "all"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "T:13306",
+          "--discover",
+          "none",
+          "--only",
+          "all"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 13306,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0,
+        "service": {
+          "name": "mysql",
+          "version": "8.4.13",
+          "banner": "random",
+          "confidence": 0.95,
+          "method": "banner"
+        }
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ],
+    "ignore": [
+      "ts",
+      "duration_ms",
+      "rtt_ms",
+      "service.banner"
+    ]
+  }
+}

@@ -2,11 +2,13 @@
 """Runs every literal case in tests/cases/ against a bmap binary.
 
     python3 scripts/run_cases.py ./bmap            run what this machine can
+    python3 scripts/run_cases.py --integration ./bmap  run tests/integration/ instead
     python3 scripts/run_cases.py --merge *.ndjson  join reports of several machines
 
 Prints one JSON result per case: passed, failed, skipped (this machine does
 not meet `requires`) or pending (the case is for a later version). Fails if a
 case fails. With --merge, it also fails if a case ran on no machine at all.
+--integration needs the real services of compose.yaml (`make up`).
 BMAP_LAB=1, set by scripts/lab.sh, says that the test lab is up.
 """
 import collections
@@ -126,7 +128,15 @@ class UdpListener:
 
 
 def masked(event, ignore):
-    return json.dumps({k: ("*" if k in ignore else v) for k, v in event.items()}, sort_keys=True)
+    """`event` as text, without the values of the fields in `ignore`. `a.b` is the member b of a."""
+    event = dict(event)
+    for name in ignore:
+        outer, _, inner = name.partition(".")
+        if inner and isinstance(event.get(outer), dict) and inner in event[outer]:
+            event[outer] = event[outer] | {inner: "*"}
+        elif not inner and outer in event:
+            event[outer] = "*"
+    return json.dumps(event, sort_keys=True)
 
 
 def judge(case, code, stdout):
@@ -221,18 +231,18 @@ def run(binary, case):
             one.close()
 
 
-def main(binary):
+def main(binary, cases="tests/cases"):
     with tempfile.TemporaryDirectory() as folder:
         # A copy that every user can run, for the cases with `run_as`.
         os.chmod(folder, 0o755)
-        return run_all(shutil.copy(binary, pathlib.Path(folder) / "bmap"))
+        return run_all(shutil.copy(binary, pathlib.Path(folder) / "bmap"), cases)
 
 
-def run_all(binary):
+def run_all(binary, cases):
     binary = str(binary)
     version = json.loads(subprocess.run([binary, "version"], capture_output=True, check=True).stdout)["version"]
     have, failed, count = conditions(), 0, collections.Counter()
-    for path in sorted((ROOT / "tests/cases").glob("*.json")):
+    for path in sorted((ROOT / cases).glob("*.json")):
         case = json.loads(path.read_text())
         result = {"case": case["name"]}
         lacking = sorted(set(case.get("requires", [])) - have)
@@ -267,6 +277,8 @@ def merge(paths):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--merge":
         sys.exit(merge(sys.argv[2:]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--integration":
+        sys.exit(main(sys.argv[2], "tests/integration"))
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

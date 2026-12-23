@@ -1,0 +1,32 @@
+# Real services for the integration tests: `make up`, then `make test-integration`.
+# Versions are pinned because the cases in tests/integration/ expect their exact banners.
+# Ports are open only on this machine.
+name: bmap
+services:
+  mail: # SMTP, POP3 and HTTP
+    image: axllent/mailpit:v1.35.1
+    hostname: mail
+    environment:
+      MP_POP3_AUTH: test:test # Without a user there is no POP3
+    ports: ["127.0.0.1:11025:1025", "127.0.0.1:11110:1110", "127.0.0.1:18025:8025"]
+  ssh:
+    image: linuxserver/openssh-server:10.3_p1-r2-ls248
+    ports: ["127.0.0.1:12222:2222"]
+    healthcheck:
+      test: nc -z 127.0.0.1 2222
+      interval: 1s
+      retries: 60
+  mysql:
+    image: mysql:8.4.13
+    # A scan leaves before logging in, and MySQL blocks a client that does it 100 times.
+    command: --max-connect-errors=1000000
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    ports: ["127.0.0.1:13306:3306"]
+    healthcheck:
+      test: mysqladmin ping -h 127.0.0.1
+      interval: 1s
+      retries: 120
+  dns: # UDP
+    image: coredns/coredns:1.15.0
+    ports: ["127.0.0.1:15353:53/udp"]
