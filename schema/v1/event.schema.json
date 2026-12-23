@@ -233,6 +233,10 @@
         "host": {
           "type": "string"
         },
+        "ip": {
+          "$ref": "#/$defs/ip",
+          "description": "Address of the host, when host is a name."
+        },
         "port": {
           "$ref": "#/$defs/port_number"
         },

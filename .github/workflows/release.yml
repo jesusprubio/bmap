@@ -32,10 +32,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: bmap-*
+          name: release-files
           path: dist
-          merge-multiple: true
-      - run: sha256sum bmap-*.tar.gz | tee SHA256SUMS
+      - run: sha256sum -c SHA256SUMS
         working-directory: dist
       - name: Publish
         run: |

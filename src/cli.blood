@@ -26,6 +26,14 @@ pub struct Options {
     authorized: bool,
     human: bool,
     payloads: Vec<str>,
+    /// DNS servers as address:port. Empty means the system resolver.
+    resolvers: Vec<str>,
+    ip4: bool,
+    ip6: bool,
+    all_ips: bool,
+    rdns: bool,
+    /// 0 keeps the natural order.
+    seed: u64,
     args: Vec<str>,
 }
 
@@ -56,6 +64,12 @@ pub fn default_options(args: [str]) -> Options {
         authorized: false,
         human: false,
         payloads: Vec.new(),
+        resolvers: Vec.new(),
+        ip4: true,
+        ip6: true,
+        all_ips: false,
+        rdns: false,
+        seed: 0,
         args: args.to_vec(),
     }
 }
@@ -71,12 +85,13 @@ pub fn flags() -> Vec<str> {
     [
         "--ports", "--technique", "--discover", "--detect", "--timeout", "--concurrency", "--rate",
         "--retries", "--budget", "--only", "--fields", "--scope", "--exclude", "--exclude-ports",
-        "--payload", "--i-have-authorization", "--human", "--help",
+        "--payload", "--profile", "--seed", "--resolver", "--ip-version", "--all-ips", "--rdns",
+        "--i-have-authorization", "--human", "--help",
     ]
 }
 
 priv fn takes_value(flag: str) -> bool {
-    flag != "--i-have-authorization" && flag != "--human" && flag != "--help"
+    flag != "--i-have-authorization" && flag != "--human" && flag != "--help" && flag != "--all-ips" && flag != "--rdns"
 }
 
 priv fn long_name(flag: str) -> str {
@@ -120,6 +135,8 @@ priv fn parse_count(flag: str, value: str, min: u64, max: u64) -> u64 fails { Re
 pub fn parse(args: [str]) -> Options fails { Refusal } {
     let o = default_options(args)
     let known_flags = flags()
+    // A profile only sets defaults, so it goes before the flags wherever it was written.
+    let given: Vec<(str, str)> = Vec.new()
     let i: u64 = 0
     while i < args.len() {
         let arg = args[i].clone()
@@ -139,6 +156,8 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
             if flag == "--help" { o.command = "describe"; continue }
             if flag == "--i-have-authorization" { o.authorized = true; continue }
             if flag == "--human" { o.human = true; continue }
+            if flag == "--all-ips" { o.all_ips = true; continue }
+            if flag == "--rdns" { o.rdns = true; continue }
             let value = match inline_value {
                 .Some(v) => v,
                 .None => {
@@ -148,7 +167,7 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
                     v
                 },
             }
-            apply_flag(mut o, flag, value)?
+            if flag == "--profile" { apply_profile(mut o, value)? } else { given.push((flag, value)) }
         } else if o.command.len() == 0 {
             if !commands().contains(arg) {
                 fail usage("unknown command $arg", "Commands: scan, discover, probe, payloads, techniques, describe, schema, version, wifi, bt.")
@@ -158,6 +177,7 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
             o.operands.push(arg)
         }
     }
+    for (flag, value) in given { apply_flag(mut o, flag, value)? }
     if o.command.len() == 0 { o.command = "describe" }
     // Checked last, because the message names the ports the payload is for.
     for p in o.payloads { check_payload(p, o.ports)? }
@@ -165,6 +185,22 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
         fail usage("${o.command} needs at least one target", "Example: bmap ${o.command} 192.168.1.0/24")
     }
     o
+}
+
+/// Names for sensible speeds. `normal` is what bmap does anyway.
+priv fn apply_profile(mut o: Options, name: str) fails { Refusal } {
+    if name == "polite" { o.rate = 50; o.concurrency = 10 }
+    else if name == "fast" { o.rate = 10000; o.concurrency = MAX_CONCURRENCY; o.timeout_ms = 800 }
+    else if name != "normal" { fail usage("--profile takes polite, normal or fast, got $name", DESCRIBE_HINT) }
+}
+
+/// A DNS server as `address:port`, port 53 unless given.
+priv fn parse_resolver(value: str) -> str fails { Refusal } {
+    let plain = try std.sys.SocketAddr.parse_ip(value, 53)
+    if plain is .Ok(a) { return a.text() }
+    let full = try std.sys.SocketAddr.parse(value)
+    if full is .Ok(a) { return a.text() }
+    fail usage("--resolver takes an IP address, with an optional port, got $value", "Example: --resolver 192.168.1.1 or --resolver 127.0.0.1:5353")
 }
 
 priv fn apply_flag(mut o: Options, flag: str, value: str) fails { Refusal } {
@@ -190,6 +226,13 @@ priv fn apply_flag(mut o: Options, flag: str, value: str) fails { Refusal } {
     else if flag == "--scope" { for s in split_list(value) { o.scope.push(s.clone()) } }
     else if flag == "--exclude" { for s in split_list(value) { o.exclude.push(s.clone()) } }
     else if flag == "--exclude-ports" { o.exclude_ports = value.clone() }
+    else if flag == "--seed" { o.seed = parse_count(flag, value, 1, MAX_SEED)? }
+    else if flag == "--resolver" { for s in split_list(value) { o.resolvers.push(parse_resolver(s)?) } }
+    else if flag == "--ip-version" {
+        if value != "4" && value != "6" && value != "4,6" { fail usage("--ip-version takes 4, 6 or 4,6, got $value", DESCRIBE_HINT) }
+        o.ip4 = value != "6"
+        o.ip6 = value != "4"
+    }
     else if flag == "--payload" { o.payloads.push(value.clone()) }
 }
 
@@ -224,8 +267,6 @@ pub fn check_payload(spec: str, scan_ports: str) fails { Refusal } {
         }
     } else if body == "empty" {
         size = 0
-    } else if body.starts_with("@") {
-        fail unsupported("", "--payload @file is not available in this version", "Use hex:, b64:, text: or builtin: for now.")
     } else {
         fail usage("unknown payload $body", "Use hex:, b64:, text:, builtin:<name> or empty.")
     }

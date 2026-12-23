@@ -17,19 +17,21 @@ pub struct Unsettled { host: u64, port: u16, code: i32 }
 pub const HOST_SILENT: u8 = 0
 pub const HOST_ANSWERED: u8 = 1
 
-priv fn host_event(h: Host, up: bool, technique: str, reason: str) -> Event {
+priv fn host_event(h: Host, up: bool, technique: str, reason: str, names: [str]) -> Event {
     let e = Event.new("host")
     e.put_str("host", h.name)
     e.put_str("ip", h.ip)
     e.put_str("state", if up { "up" } else { "down" })
     e.put_str("technique", technique)
     if reason.len() > 0 { e.put_str("reason", reason) }
+    if names.len() > 0 { e.put_raw("names", json_str_list(names)) }
     e
 }
 
-priv fn port_event(host: str, port: u16, state: str, reason: str, ms: Option<u64>, service: Option<Service>) -> Event {
+priv fn port_event(h: Host, port: u16, state: str, reason: str, ms: Option<u64>, service: Option<Service>) -> Event {
     let e = Event.new("port")
-    e.put_str("host", host)
+    e.put_str("host", h.name)
+    if h.name != h.ip { e.put_str("ip", h.ip) }
     e.put_u64("port", port.to_u64())
     e.put_str("proto", "tcp")
     e.put_str("state", state)
@@ -55,13 +57,14 @@ priv fn supervise(c: Control, active: std.sync.Atomic<u64>, w: std.sys.SignalWat
 
 /// Finds which hosts are up by connecting to `ports`: an accepted or a refused connection both
 /// prove that something answers.
-priv fn discover_worker(c: Control, r: Reporter, hosts: Hosts, ports: [u16], state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter, hosts: Hosts, ports: [u16], state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let total = hosts.total * ports.len()
     while !c.stopped() {
         let i = next.fetch_add(1, std.sync.Ordering.Relaxed)
         if i >= total { break }
-        let host = i % hosts.total
-        let port = ports[i / hosts.total]
+        let job = order.at(i)
+        let host = job % hosts.total
+        let port = ports[job / hosts.total]
         // One answer is enough.
         if state[host].load(std.sync.Ordering.Acquire) == HOST_SILENT {
             let h = hosts.at(host)
@@ -74,13 +77,17 @@ priv fn discover_worker(c: Control, r: Reporter, hosts: Hosts, ports: [u16], sta
             }
             if reason.len() > 0 {
                 let (_, first) = state[host].compare_exchange(HOST_SILENT, HOST_ANSWERED, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
-                if first { out.with { mut _t => send(c, r, host_event(h, true, technique, reason)) } }
+                if first {
+                    // Asked before taking the lock: a slow DNS server must not hold the others.
+                    let names: Vec<str> = if resolvers.len() > 0 { dns_names(resolvers, h.ip) } else { Vec.new() }
+                    out.with { mut _t => send(c, r, host_event(h, true, technique, reason, names)) }
+                }
             }
         }
         // The last probe of a host decides that it is down.
         if left[host].fetch_sub(1, std.sync.Ordering.AcqRel) == 1 && show_down {
             if state[host].load(std.sync.Ordering.Acquire) == HOST_SILENT {
-                out.with { mut _t => send(c, r, host_event(hosts.at(host), false, technique, "")) }
+                out.with { mut _t => send(c, r, host_event(hosts.at(host), false, technique, "", [])) }
             }
         }
     }
@@ -97,31 +104,32 @@ priv fn failure(host: str, port: u16, what: str) -> Event {
 }
 
 /// Scans `ports` on the hosts whose indices are in `ups`, or on every host when `everyone`.
-priv fn scan_worker(c: Control, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, ports: [u16], state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, ports: [u16], state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let n = if everyone { hosts.total } else { ups.len() }
     let total = n * ports.len()
     while !c.stopped() {
         let i = next.fetch_add(1, std.sync.Ordering.Relaxed)
         if i >= total { break }
         // Hosts vary fastest, so that no single host gets a burst.
-        let host = if everyone { i % n } else { ups[i % n] }
-        let port = ports[i / n]
+        let job = order.at(i)
+        let host = if everyone { job % n } else { ups[job % n] }
+        let port = ports[job / n]
         let h = hosts.at(host)
         match probe(c, h.ip, port) {
             Outcome.Open { ms, service } => {
                 state[host].store(HOST_ANSWERED, std.sync.Ordering.Release)
-                out.with { mut t => { t.open += 1; send(c, r, port_event(h.name, port, "open", "connect-ok", .Some(ms), service)) } }
+                out.with { mut t => { t.open += 1; send(c, r, port_event(h, port, "open", "connect-ok", .Some(ms), service)) } }
             },
             Outcome.Closed { ms } => {
                 state[host].store(HOST_ANSWERED, std.sync.Ordering.Release)
                 out.with { mut t => {
                     t.closed += 1
-                    if show_all { send(c, r, port_event(h.name, port, "closed", "connect-refused", .Some(ms), .None)) }
+                    if show_all { send(c, r, port_event(h, port, "closed", "connect-refused", .Some(ms), .None)) }
                 } }
             },
             Outcome.Filtered => out.with { mut t => {
                 t.filtered += 1
-                if show_all { send(c, r, port_event(h.name, port, "filtered", "timeout", .None, .None)) }
+                if show_all { send(c, r, port_event(h, port, "filtered", "timeout", .None, .None)) }
             } },
             Outcome.Unreachable { code } => out.with { mut t => t.unsettled.push(Unsettled { host, port, code }) },
             Outcome.Failed { what } => out.with { mut t => { t.failed += 1; send(c, r, failure(h.name, port, what)) } },
@@ -147,7 +155,10 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, discovery: [u16], reso
     let only_hosts = o.command == "discover"
     let show_all = o.only == "all"
 
+    // DNS servers, only when names are wanted.
+    let namers: Vec<str> = if o.rdns { o.resolvers.clone() } else { Vec.new() }
     if discovery.len() > 0 && hosts.total > 0 {
+        let order = Order.new(hosts.total * discovery.len(), o.seed)
         let left: Vec<std.sync.Atomic<u32>> = Vec.new()
         for _i in 0..hosts.total { left.push(std.sync.Atomic.new(discovery.len().to_u32())) }
         let next = std.sync.Atomic.new(0)
@@ -157,7 +168,7 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, discovery: [u16], reso
             let tasks = Vec.new()
             for _i in 0..n {
                 tasks.push(fork {
-                    discover_worker(c, r, hosts, discovery, state, left, show_all, o.discover, next, out)
+                    discover_worker(c, order, namers, r, hosts, discovery, state, left, show_all, o.discover, next, out)
                     let _ = active.fetch_sub(1, std.sync.Ordering.AcqRel)
                 })
             }
@@ -174,13 +185,14 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, discovery: [u16], reso
     if !only_hosts && jobs > 0 && !c.stopped() {
         c.banner = o.detect == "banner"
         let next = std.sync.Atomic.new(0)
+        let order = Order.new(jobs, o.seed)
         let n = workers(o, jobs)
         let active = std.sync.Atomic.new(n)
         scope {
             let tasks = Vec.new()
             for _i in 0..n {
                 tasks.push(fork {
-                    scan_worker(c, r, hosts, ups, everyone, ports.tcp, state, show_all, next, out)
+                    scan_worker(c, order, r, hosts, ups, everyone, ports.tcp, state, show_all, next, out)
                     let _ = active.fetch_sub(1, std.sync.Ordering.AcqRel)
                 })
             }
@@ -197,7 +209,7 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, discovery: [u16], reso
         let h = hosts.at(u.host)
         if has_answered(state, u.host) {
             tally.filtered += 1
-            if show_all { send(c, r, port_event(h.name, u.port, "filtered", "icmp-host-unreachable", .None, .None)) }
+            if show_all { send(c, r, port_event(h, u.port, "filtered", "icmp-host-unreachable", .None, .None)) }
         } else if !reported[u.host] {
             reported[u.host] = true
             errors += 1

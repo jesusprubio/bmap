@@ -1,0 +1,101 @@
+{
+  "v": 1,
+  "name": "loopback-seed-and-profile",
+  "description": "A shuffled scan reports the same ports as an ordered one.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "47110-47112",
+    "--discover",
+    "none",
+    "--detect",
+    "none",
+    "--only",
+    "all",
+    "--seed",
+    "7",
+    "--profile",
+    "fast"
+  ],
+  "listen": [
+    {
+      "port": 47111
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 3,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "47110-47112",
+          "--discover",
+          "none",
+          "--detect",
+          "none",
+          "--only",
+          "all",
+          "--seed",
+          "7",
+          "--profile",
+          "fast"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47110,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47111,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47112,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 2,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

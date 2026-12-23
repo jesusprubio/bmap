@@ -150,6 +150,24 @@
       "available": true
     },
     {
+      "name": "--profile",
+      "value": "name",
+      "default": "normal",
+      "values": [
+        "polite",
+        "normal",
+        "fast"
+      ],
+      "description": "Speed by name: polite (50 probes per second, 10 in flight), normal, or fast (10000 per second, 240 in flight, 800ms timeout). Other flags override it.",
+      "available": true
+    },
+    {
+      "name": "--seed",
+      "value": "1-4294967295",
+      "description": "Shuffles the order of hosts and ports. The same seed gives the same order.",
+      "available": true
+    },
+    {
       "name": "--budget",
       "value": "duration",
       "description": "Time limit for the whole run. A bare number is seconds.",
@@ -177,6 +195,37 @@
       "value": "targets",
       "repeatable": true,
       "description": "Allowlist of IPv4 addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it.",
+      "available": true
+    },
+    {
+      "name": "--resolver",
+      "value": "addresses",
+      "repeatable": true,
+      "description": "DNS servers to ask instead of the system resolver, comma-separated: 192.168.1.1 or 127.0.0.1:5353. BMAP_SCOPE must include them.",
+      "available": true
+    },
+    {
+      "name": "--ip-version",
+      "value": "versions",
+      "default": "4,6",
+      "values": [
+        "4",
+        "6",
+        "4,6"
+      ],
+      "description": "Which addresses of a hostname to use. IPv4 goes first.",
+      "available": true
+    },
+    {
+      "name": "--all-ips",
+      "value": "none",
+      "description": "Scans every address of a hostname, not only the first.",
+      "available": true
+    },
+    {
+      "name": "--rdns",
+      "value": "none",
+      "description": "Adds the DNS names of each IPv4 host that is up to its host event. Needs --resolver.",
       "available": true
     },
     {

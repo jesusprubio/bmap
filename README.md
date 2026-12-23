@@ -8,7 +8,7 @@ Written in [Blood](https://blood-lang.org): a safe systems language with zero `u
 
 ## Try it
 
-Every pull request and every push to `main` builds binaries: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+Every pull request and every push to `main` builds binaries: open the run in the Actions tab and download the artifact for your platform. `sh install.sh` will install the latest release, once there is one: it checks the checksum, needs no root and works in Termux. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
 
 ```console
 $ bmap scan 192.0.2.10 --ports 22,80 --only all
@@ -22,7 +22,10 @@ $ bmap scan 192.0.2.10 --ports 22,80 --only all
 ```console
 $ bmap discover 192.168.1.0/24              # which hosts are up
 $ bmap scan 10.0.0.0/24 -p all --budget 5m  # stops cleanly after five minutes
-$ cat hosts.txt | bmap scan - --human       # text for people
+$ bmap scan - < hosts.txt > results.ndjson  # targets from a file, results to a file
+$ bmap scan 10.0.0.0/24 --profile polite    # slow and gentle; also --profile fast
+$ bmap discover 10.0.0.0/24 --rdns --resolver 10.0.0.1  # with DNS names
+$ bmap scan 10.0.0.5 --human                # text for people
 $ bmap describe                             # the whole CLI as JSON
 ```
 

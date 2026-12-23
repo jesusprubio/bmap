@@ -43,6 +43,11 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
 - `--exclude <targets>`, `--exclude-ports <ports>`.
+- `--profile polite|normal|fast`: speed by name. It only sets defaults: `--rate`, `--concurrency` and `--timeout` override it wherever they are written.
+- `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it the order is fixed, so runs are comparable.
+- `--resolver <address[:port]>`: DNS servers to ask instead of the system resolver. `--ip-version 4|6|4,6` and `--all-ips` choose which addresses of a hostname to scan. `--rdns` adds PTR names to `host` events; it needs `--resolver`, because the standard library has no reverse lookups.
+
+There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and bmap needs no access to the filesystem.
 - `--detect none|banner|full|agents` (default `banner`).
 - `--payload [<port-spec>=]<payload>`: what to send to UDP ports (and to TCP ports after connecting). Repeatable. See section 6.5.
 - `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
@@ -58,7 +63,7 @@ This section describes the full design. `bmap describe` says what the installed 
 |---|---|
 | `start` | `targets`, `ports`, `ts`, `args` |
 | `host` | `host`, `ip`, `state` (`up`/`down`/`unknown`), `mac?`, `vendor?`, `technique`, `reason` |
-| `port` | `host`, `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason`, `service?`, `ai?`, `rtt_ms` |
+| `port` | `host`, `ip?` (when `host` is a name), `port`, `proto` (`tcp`/`udp`/`sctp`), `state` (`open`/`closed`/`filtered`/`unfiltered`/`open|filtered`/`closed|filtered`), `technique`, `reason`, `service?`, `ai?`, `rtt_ms` |
 | `wifi_network` | `bssid`, `ssid` (or `hidden`), `band`, `channel`, `freq_mhz`, `width_mhz`, `signal_dbm`, `security`, `wps?`, `vendor?`, `standards?`, `technique` |
 | `wifi_client` | `mac`, `random_mac`, `bssid?` (associated AP), `probed_ssids?`, `signal_dbm`, `vendor?`, `technique` |
 | `bt_device` | `address`, `address_type`, `kind` (`classic`/`le`/`dual`), `name?`, `class?`, `appearance?`, `services?`, `manufacturer?`, `tx_power_dbm?`, `signal_dbm`, `connectable`, `technique` |
@@ -205,7 +210,7 @@ $ bmap scan 10.0.0.0/24 -p U:53,5060,9999 --payload U:9999=text:'HELLO {host}\r\
   - `b64:<bytes>`: raw bytes in base64.
   - `text:<string>`: UTF-8 text with escapes (`\r`, `\n`, `\t`, `\xNN`) and placeholders.
   - `builtin:<name>`: an entry of the built-in library (`bmap payloads` lists them).
-  - `@<file>`: raw bytes from a file. This is the only flag that uses the `Fs` effect.
+  - No `@<file>`: pass the bytes as `hex:` or `b64:` (`--payload b64:$(base64 -w0 probe.bin)`).
   - `empty`: an empty datagram (the classic behaviour).
 
 **Placeholders** (in `text:` and in built-in text payloads): `{host}` (target), `{port}` (target port), `{lhost}` / `{lport}` (local address and port of the socket), `{rand_hex:N}` (N random hex digits, new for each probe). Needed by protocols that carry addresses, such as SIP.
@@ -304,6 +309,8 @@ src/
   ports.blood       Port lists (ports_data.blood: our top100)    no effects
   techniques.blood  Technique names and what is implemented      no effects
   engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
+  order.blood       Shuffled order without a list (--seed)       no effects
+  dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
   scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
   banner.blood      Identifies a service by what it says first   no effects
   report.blood      NDJSON, human text, field projection         needs { Stdio }
@@ -319,7 +326,7 @@ Blood's effect system makes the capabilities auditable: `report.blood` cannot op
 ## 9. Safety
 
 - Refuses more than a `/24` of public addresses without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
-- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by the address they resolve to. An allowlist bmap cannot read refuses everything.
+- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist bmap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
 - Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
 - Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.
@@ -388,6 +395,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 - **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
 - Unprivileged ICMP sockets and `IP_RECVERR` for UDP scanning without root.
+- Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
 - Intel macOS and Windows builds, blocked on the compiler (section 11).
 - TLS: is there a pure-Blood implementation, or do we parse only the ServerHello and certificate?

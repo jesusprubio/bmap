@@ -1,0 +1,162 @@
+namespace bmap
+
+/// Record types (RFC 1035 section 3.2.2, RFC 3596 section 2.1).
+pub const DNS_A: u16 = 1
+pub const DNS_PTR: u16 = 12
+pub const DNS_AAAA: u16 = 28
+
+pub const DNS_TIMEOUT_MS: u64 = 2000
+
+/// What one DNS server said.
+pub enum Answer {
+    Values { list: Vec<str> },
+    NoSuchName,
+    /// The server refused or failed.
+    Broken,
+    /// Not an answer to our question; keep waiting.
+    Foreign,
+}
+
+/// A query for `name` with recursion (RFC 1035 section 4.1), or nothing when a label is empty
+/// or longer than 63 bytes.
+pub fn dns_query(id: u16, name: str, kind: u16) -> Option<std.bytes.Bytes> {
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be(id)
+    out.push_u16_be(256)
+    out.push_u16_be(1)
+    out.push_u16_be(0)
+    out.push_u16_be(0)
+    out.push_u16_be(0)
+    let bare = if name.ends_with(".") { name[0..name.len() - 1].clone() } else { name.clone() }
+    for label in bare.split(".") {
+        if label.len() == 0 || label.len() > 63 { return .None }
+        out.push_byte(label.len().to_u8())
+        out.push_str(label)
+    }
+    out.push_byte(0)
+    out.push_u16_be(kind)
+    out.push_u16_be(1)
+    if out.len() > 271 { .None } else { .Some(out) }
+}
+
+/// The 16-bit number at `at`; the caller has checked the bounds.
+priv fn be16(raw: [u8], at: u64) -> u64 { raw[at].to_u64() * 256 + raw[at + 1].to_u64() }
+
+/// The name at `at` and the offset after it. Nothing when it leaves the message or its
+/// compression pointers (section 4.1.4) do not end.
+priv fn dns_name(raw: [u8], at: u64) -> Option<(str, u64)> {
+    let name = ""
+    let i = at
+    let after: u64 = 0
+    let jumps: u64 = 0
+    loop {
+        if i >= raw.len() { return .None }
+        let n = raw[i].to_u64()
+        if n == 0 {
+            if jumps == 0 { after = i + 1 }
+            return .Some((name, after))
+        }
+        if n >= 192 {
+            if i + 1 >= raw.len() || jumps >= 16 { return .None }
+            if jumps == 0 { after = i + 2 }
+            jumps += 1
+            i = (n - 192) * 256 + raw[i + 1].to_u64()
+            continue
+        }
+        if n > 63 || i + 1 + n > raw.len() || name.len() > 1024 { return .None }
+        if name.len() > 0 { name.push(".") }
+        name.push(printable(raw[i + 1..i + 1 + n]))
+        i += n + 1
+    }
+}
+
+/// Reads the answer to query `id` for records of type `kind`. Every length in it is checked:
+/// the bytes come from the network.
+pub fn dns_answer(raw: [u8], id: u16, kind: u16) -> Answer {
+    if raw.len() < 12 || be16(raw, 0) != id.to_u64() || raw[2] < 128 { return Answer.Foreign }
+    let rcode = raw[3].to_u64() % 16
+    if rcode == 3 { return Answer.NoSuchName }
+    if rcode != 0 { return Answer.Broken }
+    let at: u64 = 12
+    for _q in 0..be16(raw, 4) {
+        let .Some(q) = dns_name(raw, at) else { return Answer.Broken }
+        at = q.1 + 4
+    }
+    let list: Vec<str> = Vec.new()
+    for _r in 0..be16(raw, 6) {
+        let .Some(owner) = dns_name(raw, at) else { break }
+        at = owner.1
+        if at + 10 > raw.len() { break }
+        let found = be16(raw, at)
+        let size = be16(raw, at + 8)
+        at += 10
+        if at + size > raw.len() { break }
+        if found == kind.to_u64() {
+            if kind == DNS_A && size == 4 {
+                list.push("${raw[at].to_u64()}.${raw[at + 1].to_u64()}.${raw[at + 2].to_u64()}.${raw[at + 3].to_u64()}")
+            } else if kind == DNS_AAAA && size == 16 {
+                let bytes: [u8; 16] = [0; 16]
+                for i in 0..16 { bytes[i] = raw[at + i] }
+                list.push(std.sys.Ipv6Addr.from_octets(bytes).text())
+            } else if kind == DNS_PTR {
+                if dns_name(raw, at) is .Some(p) { list.push(p.0.clone()) }
+            }
+        }
+        at += size
+    }
+    Answer.Values { list }
+}
+
+/// The name that holds the PTR record of an IPv4 address (RFC 1035 section 3.5).
+pub fn reverse_name(ip: str) -> Option<str> {
+    let .Some(bits) = parse_v4(ip) else { return .None }
+    .Some("${bits % 256}.${bits / 256 % 256}.${bits / 65536 % 256}.${bits / 16777216}.in-addr.arpa")
+}
+
+priv fn ask(server: std.sys.SocketAddr, name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let id = (std.sys.Clock.now() / 64 % 65536).to_u16()
+    let .Some(query) = dns_query(id, name, kind) else { return Answer.NoSuchName }
+    let fd = std.sys.dial_udp(server)?
+    let got = try exchange(fd, query, id, kind)
+    std.sys.Net.close_quiet(move fd)
+    match got { .Ok(a) => a, .Err(e) => { fail e } }
+}
+
+priv fn exchange(fd: std.os.Fd, query: std.bytes.Bytes, id: u16, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    std.sys.Net.send(fd, query)?
+    let end = std.sys.Clock.now() + DNS_TIMEOUT_MS * NS_PER_MS
+    let pause: u64 = 1
+    while std.sys.Clock.now() < end {
+        let raw = std.bytes.Bytes.new()
+        let r = try std.sys.Net.recv_upto(fd, mut raw, 4096)
+        match r {
+            .Ok(_) => {
+                let a = dns_answer(raw, id, kind)
+                if !(a is .Foreign) { return a }
+            },
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e }
+                std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
+                if pause < 20 { pause *= 2 }
+            },
+        }
+    }
+    Answer.Broken
+}
+
+/// Asks each server in turn until one answers.
+pub fn dns_lookup(servers: [str], name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } {
+    for s in servers {
+        let addr = try { std.sys.SocketAddr.parse(s)? } catch { std.Malformed { .. } => { continue } }
+        let r = try ask(addr, name, kind)
+        if r is .Ok(a) { if !(a is .Broken) { return a } }
+    }
+    Answer.Broken
+}
+
+/// The names that the PTR records of `ip` give, or none.
+pub fn dns_names(servers: [str], ip: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(name) = reverse_name(ip) else { return Vec.new() }
+    match dns_lookup(servers, name, DNS_PTR) { Answer.Values { list } => list, _ => Vec.new() }
+}

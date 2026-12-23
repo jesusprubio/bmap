@@ -5,7 +5,7 @@
 #   192.0.2.10   this machine: listeners run here, other ports refuse
 #   192.0.2.250  no route to host
 #   the rest of 192.0.2.0/24 never answers
-#   DNS          answers "no such host" to every question
+#   DNS          two.lab is .10 and .77, .10 is printer.lab, nothing else exists
 set -eu
 ns="bmap-lab-$$"
 dir=$(cd "$(dirname "$0")" && pwd)
