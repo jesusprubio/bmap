@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "name": "ipv6-zone-only-for-link-local",
+  "description": "A zone in another kind of address is refused, not ignored.",
+  "args": [
+    "scan",
+    "2001:db8::1%1"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_TARGET",
+        "message": "invalid target 2001:db8::1%1: only link-local addresses (fe80::/10) take a zone",
+        "hint": "Use an IP, a CIDR such as 10.0.0.0/24, a range such as 10.0.0.1-20, or a hostname."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}

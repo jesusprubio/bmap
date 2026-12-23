@@ -69,7 +69,7 @@
       "since": "0.5.0"
     }
   ],
-  "targets": "IPv4 or IPv6 address, IPv4 CIDR (10.0.0.0/24), IPv4 range (10.0.0.1-20 or 10.0.0.1-10.0.0.20) or hostname. `-` reads targets from standard input.",
+  "targets": "IPv4 or IPv6 address, CIDR (10.0.0.0/24, 2001:db8::/120), range (10.0.0.1-20, 10.0.0.1-10.0.0.20, 2001:db8::1-2f, with the end in hexadecimal for IPv6) or hostname. A link-local address needs its interface: fe80::1%eth0, or fe80::%eth0/120. `-` reads targets from standard input.",
   "flags": [
     {
       "name": "--ports",
@@ -104,7 +104,7 @@
       "name": "--discover",
       "value": "technique",
       "default": "tcp-connect:80,443",
-      "description": "Host discovery: tcp-connect:<ports>, with TCP ports only; icmp-echo (ping), over IPv4; or none to treat every host as up.",
+      "description": "Host discovery: tcp-connect:<ports>, with TCP ports only; icmp-echo (ping); or none to treat every host as up.",
       "available": true
     },
     {
@@ -193,14 +193,14 @@
       "name": "--scope",
       "value": "targets",
       "repeatable": true,
-      "description": "Allowlist of IPv4 addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it. An empty value is refused.",
+      "description": "Allowlist of IP addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it. An empty value is refused.",
       "available": true
     },
     {
       "name": "--resolver",
       "value": "addresses",
       "repeatable": true,
-      "description": "DNS servers to ask instead of the system resolver, comma-separated: 192.168.1.1 or 127.0.0.1:5353. BMAP_SCOPE must include them.",
+      "description": "DNS servers to ask instead of the system resolver, comma-separated: 192.168.1.1, 127.0.0.1:5353, 2001:db8::53 or [fe80::1%eth0]:53. BMAP_SCOPE must include them.",
       "available": true
     },
     {
@@ -224,13 +224,13 @@
     {
       "name": "--rdns",
       "value": "none",
-      "description": "Adds the DNS names of each IPv4 host that is up to its host event. Needs --resolver.",
+      "description": "Adds the DNS names of each host that is up to its host event. Needs --resolver.",
       "available": true
     },
     {
       "name": "--i-have-authorization",
       "value": "none",
-      "description": "Allows more than a /24 of public addresses.",
+      "description": "Allows more than 256 public addresses, an IPv4 /24 or an IPv6 /120.",
       "available": true
     },
     {
@@ -423,7 +423,7 @@
       "privileged": false,
       "available": true,
       "since": "0.2.2",
-      "description": "ICMP echo request (ping), over IPv4. No root on macOS; on Linux, the group must be in net.ipv4.ping_group_range, or run as root."
+      "description": "ICMP echo request (ping), over IPv4 and IPv6. No root on macOS; on Linux, the group must be in net.ipv4.ping_group_range, or run as root."
     },
     {
       "name": "icmp-timestamp",

@@ -5,63 +5,66 @@ pub struct Allow {
     label: str,
     text: str,
     hint: str,
-    spans: Vec<Span>,
+    places: Vec<Place>,
 }
 
-/// Address blocks that are not public: private, shared, loopback, link-local, documentation and
-/// benchmarking (IANA IPv4 Special-Purpose Address Registry, RFC 6890).
+/// Address blocks that are not public: private, shared, loopback, link-local, documentation,
+/// benchmarking and the like (IANA IPv4 and IPv6 Special-Purpose Address Registries, RFC 6890).
 priv fn special_blocks() -> Vec<str> {
     [
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
         "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15",
+        "::/128", "::1/128", "64:ff9b:1::/48", "100::/64", "2001:2::/48", "2001:db8::/32", "3fff::/20", "fc00::/7", "fe80::/10",
     ]
 }
 
-/// The IPv4 ranges in `items`. Anything else in an allowlist is refused: a rule bmap cannot
-/// read must not be ignored.
-pub fn parse_allow(label: str, items: [str], hint: str) -> Allow fails { Refusal } {
-    let spans: Vec<Span> = Vec.new()
+/// The ranges in `items`. Anything else in an allowlist is refused: a rule bmap cannot read must
+/// not be ignored.
+pub fn parse_allow(label: str, items: [str], hint: str) -> Allow needs { System } fails { Refusal } {
+    let places: Vec<Place> = Vec.new()
     let text = ""
     for item in items {
-        let bad = out_of_scope("$label is not valid: $item", "Use a comma-separated list of IPv4 addresses, CIDRs or ranges.")
+        let bad = out_of_scope("$label is not valid: $item", "Use a comma-separated list of IP addresses, CIDRs or ranges.")
         let t = try { parse_target(item)? } catch { Refusal { .. } => { fail bad } }
-        match t {
-            Target.V4 { span } => spans.push(span),
-            _ => { fail bad },
-        }
+        let Target.Net { span, zone, .. } = t else { fail bad }
+        let number = zone_number(zone) ?? { fail bad }
+        places.push(Place { span, zone: number })
         if text.len() > 0 { text.push(",") }
         text.push(item)
     }
-    if spans.len() == 0 { fail out_of_scope("$label is empty", "Set it to the ranges that may be scanned, or unset it.") }
-    Allow { label: label.clone(), text, hint: hint.clone(), spans: merge(spans) }
+    if places.len() == 0 { fail out_of_scope("$label is empty", "Set it to the ranges that may be scanned, or unset it.") }
+    Allow { label: label.clone(), text, hint: hint.clone(), places }
 }
 
-pub fn Allow.check(a: Allow, token: str, span: Option<Span>) fails { Refusal } {
-    if span is .Some(s) {
-        for r in a.spans { if s.lo >= r.lo && s.hi <= r.hi { return () } }
-    }
+pub fn Allow.check(a: Allow, token: str, p: Place) fails { Refusal } {
+    for s in spans_on(a.places, p.zone) { if s.covers(p.span) { return () } }
     fail out_of_scope("$token is outside ${a.label} (${a.text})", a.hint)
 }
 
 /// How many addresses of `spans` are public.
 pub fn public_count(spans: [Span]) -> u64 fails { Refusal } {
     let special: Vec<Span> = Vec.new()
-    for b in special_blocks() { match parse_target(b)? { Target.V4 { span } => special.push(span), _ => () } }
+    for b in special_blocks() { match parse_target(b)? { Target.Net { span, .. } => special.push(span), _ => () } }
     let n: u64 = 0
-    for s in subtract(merge(spans), merge(special)) { n += s.hi - s.lo + 1 }
+    for s in subtract(merge(spans), merge(special)) { n = sum(n, s.count()) }
     n
 }
 
 pub const PUBLIC_LIMIT: u64 = 256
 
-/// Refuses more than a /24 of public addresses without `--i-have-authorization`: per target,
-/// and in total, so that a large range cannot be passed in pieces.
+/// Refuses more than 256 public addresses, an IPv4 /24 or an IPv6 /120, without
+/// `--i-have-authorization`: per target, and in total, so that a large range cannot be passed
+/// in pieces.
 pub fn check_public(tokens: [str], spans: [Span], authorized: bool) fails { Refusal } {
     if authorized { return () }
-    let hint = "Narrow the target to /24 or smaller, or pass --i-have-authorization if you are authorized to scan it."
     for i in 0..spans.len() {
-        if public_count([spans[i]])? > PUBLIC_LIMIT { fail out_of_scope("${tokens[i]} is a public range larger than /24", hint) }
+        if public_count([spans[i]])? > PUBLIC_LIMIT {
+            let size = if spans[i].lo.v6 { "/120" } else { "/24" }
+            fail out_of_scope("${tokens[i]} is a public range larger than $size", "Narrow the target to $size or smaller, or pass --i-have-authorization if you are authorized to scan it.")
+        }
     }
     let total = public_count(spans)?
-    if total > PUBLIC_LIMIT { fail out_of_scope("the targets add up to $total public addresses, more than a /24", hint) }
+    if total > PUBLIC_LIMIT {
+        fail out_of_scope("the targets add up to $total public addresses, more than a /24", "Narrow the target to /24 or smaller, or pass --i-have-authorization if you are authorized to scan it.")
+    }
 }

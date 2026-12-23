@@ -261,8 +261,13 @@ pub fn choose_payloads(choices: [Choice], udp: [u16]) -> Payloads fails { Refusa
     out
 }
 
-/// An address as URLs and SIP write it: IPv6 goes in brackets (RFC 3986 section 3.2.2).
-priv fn in_url(host: str) -> str { if host.contains(":") { "[$host]" } else { host.clone() } }
+/// An address as URLs and SIP write it: IPv6 goes in brackets (RFC 3986 section 3.2.2), without
+/// its zone, which means nothing to another machine (RFC 4007 section 6).
+pub fn in_url(host: str) -> str {
+    if !host.contains(":") { return host.clone() }
+    let end = try { host.find("%")? } catch { NotFound { .. } => host.len() }
+    "[${host[0..end]}]"
+}
 
 /// True when the payload says the local address, which is slow to find out.
 pub fn Payload.names_local_host(p: Payload) -> bool {

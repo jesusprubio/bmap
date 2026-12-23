@@ -1,0 +1,124 @@
+{
+  "v": 1,
+  "name": "ipv6-tcp-and-udp",
+  "description": "TCP and UDP ports over IPv6, with every state that the lab can give.",
+  "args": [
+    "scan",
+    "2001:db8::10",
+    "-p",
+    "T:47191,47192,U:47193,47194",
+    "--detect",
+    "none",
+    "--only",
+    "all",
+    "--discover",
+    "none"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "listen": [
+    {
+      "port": 47191,
+      "host": "2001:db8::10"
+    },
+    {
+      "port": 47193,
+      "proto": "udp",
+      "host": "2001:db8::10",
+      "reply": "hi"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 4,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect",
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "2001:db8::10",
+          "-p",
+          "T:47191,47192,U:47193,47194",
+          "--detect",
+          "none",
+          "--only",
+          "all",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "2001:db8::10",
+        "port": 47191,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "2001:db8::10",
+        "port": 47192,
+        "proto": "tcp",
+        "state": "closed",
+        "technique": "connect",
+        "reason": "connect-refused",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "2001:db8::10",
+        "port": 47193,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "empty",
+          "size": 0
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "2001:db8::10",
+        "port": 47194,
+        "proto": "udp",
+        "state": "closed",
+        "technique": "udp",
+        "reason": "icmp-port-unreachable",
+        "payload": {
+          "source": "empty",
+          "size": 0
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 2,
+        "closed": 2,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0,
+        "open_filtered": 0
+      }
+    ]
+  }
+}

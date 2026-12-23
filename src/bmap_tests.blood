@@ -4,7 +4,97 @@ priv fn code_of(r: Result<Target, Refusal>) -> str { match r { .Ok(_) => "ok", .
 
 priv fn span_of(token: str) -> (u64, u64) {
     let r = try parse_target(token)
-    match r { .Ok(Target.V4 { span }) => (span.lo, span.hi), _ => (0, 0) }
+    match r { .Ok(Target.Net { span, .. }) => (span.lo.lo, span.hi.lo), _ => (0, 0) }
+}
+
+/// The first and last address of a target, as text, or the error code.
+priv fn ends(token: str) -> str {
+    let r = try parse_target(token)
+    match r {
+        .Ok(Target.Net { span, zone, .. }) => "${with_zone(span.lo.text(), zone)} ${span.hi.text()}",
+        .Ok(Target.Name { host }) => host.clone(),
+        .Err(e) => e.code.clone(),
+    }
+}
+
+/// A range of IPv4 addresses given as numbers.
+priv fn numbers(lo: u64, hi: u64) -> Span { Span { lo: v4_ip(lo), hi: v4_ip(hi) } }
+
+priv fn address(s: str) -> Ip { parse_ip(s) ?? v4_ip(0) }
+
+test "IPv6 targets parse to spans" {
+    assert ends("2001:DB8::1") == "2001:db8::1 2001:db8::1"
+    assert ends("2001:db8::17/120") == "2001:db8:: 2001:db8::ff"
+    assert ends("2001:db8::/64") == "2001:db8:: 2001:db8::ffff:ffff:ffff:ffff"
+    assert ends("2001:db8:0:5::/63") == "2001:db8:0:4:: 2001:db8:0:5:ffff:ffff:ffff:ffff"
+    assert ends("::/0") == ":: ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+    assert ends("2001:db8::1/128") == "2001:db8::1 2001:db8::1"
+    assert ends("2001:db8::1-2f") == "2001:db8::1 2001:db8::2f"
+    assert ends("2001:db8::1-2001:db8::1:0") == "2001:db8::1 2001:db8::1:0"
+    // The zone goes before the prefix length, and its name may have a dash.
+    assert ends("fe80::1%eth0") == "fe80::1%eth0 fe80::1"
+    assert ends("fe80::%eth0/120") == "fe80::%eth0 fe80::ff"
+    assert ends("fe80::1-9%wlan-guest") == "fe80::1%wlan-guest fe80::9"
+    // An IPv4-mapped address or network is IPv4.
+    assert ends("::ffff:192.0.2.1") == "192.0.2.1 192.0.2.1"
+    assert ends("::ffff:192.0.2.0/120") == "192.0.2.0 192.0.2.255"
+    for bad in ["2001:db8::/129", "2001:db8::/", "2001:db8::9-1", "2001:db8::1-12345", "2001:db8::1-xyz", "2001:db8::1-192.0.2.1", "192.0.2.1-2001:db8::1", "::1-::ffff:192.0.2.1",
+        "2001:db8::1%eth0", "fe80::1%", "fe80::1%a b", "fe80::1%eth0%eth1", "fe80::1%0123456789abcdef", "192.0.2.1%eth0", "host%eth0", "1:2", "2001:db8:::1"] {
+        assert ends(bad) == "E_TARGET"
+    }
+}
+
+test "IPv6 spans are counted, merged and cut" {
+    let whole = parse_net("::", 0) ?? one(v4_ip(0))
+    assert whole.count() == std.u64.MAX
+    assert (parse_net("2001:db8::", 64) ?? whole).count() == std.u64.MAX
+    assert (parse_net("2001:db8::", 65) ?? whole).count() == 9223372036854775808
+    let across = Span { lo: address("2001:db8::ffff:ffff:ffff:fffe"), hi: address("2001:db8:0:1::1") }
+    assert across.count() == 4
+    assert across.lo.plus(2).text() == "2001:db8:0:1::"
+    // Neighbours join across the middle and the ends of the space do not overflow.
+    let joined = merge([Span { lo: address("2001:db8:0:1::"), hi: address("2001:db8:0:1::5") }, Span { lo: across.lo, hi: address("2001:db8::ffff:ffff:ffff:ffff") }])
+    assert joined.len() == 1
+    assert merge([whole, one(whole.hi), one(whole.lo)]).len() == 1
+    // The end of IPv4 and the start of IPv6 are not neighbours, and no IPv6 range has IPv4 ones.
+    assert merge([numbers(4294967295, 4294967295), one(address("::"))]).len() == 2
+    assert !whole.has(address("::ffff:192.0.2.1"))
+    assert subtract([whole], [whole]).len() == 0
+    let cut = subtract([whole], [one(whole.lo), across, one(whole.hi)])
+    assert cut.len() == 2
+    assert cut[0].lo.text() == "::1"
+    assert cut[0].hi.text() == "2001:db8::ffff:ffff:ffff:fffd"
+    assert cut[1].lo.text() == "2001:db8:0:1::2"
+}
+
+test "a rule without a zone covers every zone" {
+    let near = parse_net("fe80::", 64) ?? one(v4_ip(0))
+    assert link_local().covers(near)
+    assert !link_local().has(address("fec0::1"))
+    assert spans_on([Place { span: near, zone: 0 }], 4).len() == 1
+    assert spans_on([Place { span: near, zone: 4 }], 4).len() == 1
+    assert spans_on([Place { span: near, zone: 4 }], 5).len() == 0
+    assert spans_on([Place { span: near, zone: 4 }], 0).len() == 0
+}
+
+test "public IPv6 addresses" {
+    for private in ["::1", "fe80::1", "fd00::/8", "2001:db8::/32"] {
+        match parse_target(private)? { Target.Net { span, .. } => { assert public_count([span])? == 0 }, _ => { assert false } }
+    }
+    let real = parse_net("2606:4700::", 120) ?? one(v4_ip(0))
+    assert public_count([real])? == 256
+    let two = try check_public(["a", "b"], [real, one(address("2606:4700::1:0"))], false)
+    assert two is .Err(_)
+}
+
+test "DNS servers" {
+    let good = [("192.0.2.1", "192.0.2.1:53"), ("192.0.2.1:5353", "192.0.2.1:5353"), ("::1", "[::1]:53"), ("[::1]:5353", "[::1]:5353"),
+        ("fe80::1%eth0", "[fe80::1%eth0]:53"), ("[fe80::1%eth0]:5353", "[fe80::1%eth0]:5353")]
+    for (typed, kept) in good { assert parse_resolver(typed)? == kept }
+    for bad in ["", "host", "192.0.2.1%eth0", "fe80::1%", "[fe80::1%]:53", "[::1]", "%", "%]", "]%"] {
+        let r = try parse_resolver(bad)
+        assert r is .Err(_)
+    }
 }
 
 test "targets parse to spans" {
@@ -16,7 +106,7 @@ test "targets parse to spans" {
 }
 
 test "bad targets are refused" {
-    for t in ["10.0.0.0/33", "10.0.0.300", "10.0.0", "010.0.0.1", "10.0.0.9-1", "10.0.0.1-300", "10.0.0.0/", "a b", "-x", "fe80::/64", ""] {
+    for t in ["10.0.0.0/33", "10.0.0.300", "10.0.0", "010.0.0.1", "10.0.0.9-1", "10.0.0.1-300", "10.0.0.0/", "a b", "-x", ""] {
         assert code_of(try parse_target(t)) == "E_TARGET"
     }
     assert code_of(try parse_target("host-1.example.org")) == "ok"
@@ -24,24 +114,24 @@ test "bad targets are refused" {
 }
 
 test "merge and subtract keep every address once" {
-    let m = merge([Span { lo: 10, hi: 20 }, Span { lo: 1, hi: 5 }, Span { lo: 15, hi: 30 }, Span { lo: 6, hi: 7 }])
+    let m = merge([numbers(10, 20), numbers(1, 5), numbers(15, 30), numbers(6, 7)])
     assert m.len() == 2
-    assert m[0].hi == 7
-    assert m[1].hi == 30
-    let s = subtract(m, [Span { lo: 1, hi: 2 }, Span { lo: 12, hi: 13 }, Span { lo: 30, hi: 40 }])
+    assert m[0].hi.lo == 7
+    assert m[1].hi.lo == 30
+    let s = subtract(m, [numbers(1, 2), numbers(12, 13), numbers(30, 40)])
     assert s.len() == 3
-    assert s[0].lo == 3
-    assert s[1].hi == 11
-    assert s[2].lo == 14
-    assert s[2].hi == 29
+    assert s[0].lo.lo == 3
+    assert s[1].hi.lo == 11
+    assert s[2].lo.lo == 14
+    assert s[2].hi.lo == 29
 }
 
 test "hosts are found by index without expansion" {
     let h = Hosts.new()
-    h.add_span(Span { lo: 167772160, hi: 184549375 })
-    h.add_one("a.example", "192.0.2.1")
-    h.add_one("a.example", "192.0.2.1")
-    h.add_span(Span { lo: 1, hi: 2 })
+    h.add_span(numbers(167772160, 184549375), "", 0)
+    h.add_one("a.example", address("192.0.2.1"), "", 0)
+    h.add_one("a.example", address("192.0.2.1"), "", 0)
+    h.add_span(numbers(1, 2), "", 0)
     assert h.total == 16777219
     assert h.at(0).ip == "10.0.0.0"
     assert h.at(16777215).ip == "10.255.255.255"
@@ -63,10 +153,10 @@ test "port lists" {
 }
 
 test "public ranges add up" {
-    let a = Span { lo: 134744064, hi: 134744319 }
-    let b = Span { lo: 134744320, hi: 134744575 }
+    let a = numbers(134744064, 134744319)
+    let b = numbers(134744320, 134744575)
     assert public_count([a])? == 256
-    assert public_count([Span { lo: 167772160, hi: 184549375 }])? == 0
+    assert public_count([numbers(167772160, 184549375)])? == 0
     let one = try check_public(["a"], [a], false)
     assert one is .Ok(_)
     let both = try check_public(["a", "b"], [a, b], false)
@@ -120,8 +210,9 @@ test "DNS questions" {
     assert q.len() == 26
     assert q.view_of()[12] == 4
     assert dns_query(1, "a..b", DNS_A) is .None
-    assert reverse_name("192.0.2.10") == Option.Some("10.2.0.192.in-addr.arpa")
-    assert reverse_name("::1") is .None
+    assert reverse_name(address("192.0.2.10")) == "10.2.0.192.in-addr.arpa"
+    // The example of RFC 3596 section 2.5.
+    assert reverse_name(address("4321:0:1:2:3:4:567:89ab")) == "b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa"
 }
 
 test "DNS answers" {
@@ -229,16 +320,20 @@ test "which payload a port gets" {
 }
 
 test "IPv6 addresses compare by value" {
-    assert canonical_v6("2001:DB8:0:0:0:0:0:6") == Option.Some("2001:db8::6")
-    assert canonical_v6("0:0:0:0:0:0:0:1") == canonical_v6("::1")
-    assert canonical_v6("192.0.2.1") is .None
-    assert mapped_v4("::ffff:192.0.2.1") == parse_v4("192.0.2.1")
-    assert mapped_v4("2001:db8::1") is .None
+    assert address("2001:DB8:0:0:0:0:0:6").text() == "2001:db8::6"
+    assert address("0:0:0:0:0:0:0:1") == address("::1")
+    assert address("::ffff:192.0.2.1") == address("192.0.2.1")
     let h = Hosts.new()
-    h.add_one("", "::1")
-    h.add_one("0::1", "::1")
-    h.add_one("a.example", "::1")
-    assert h.total == 2
+    h.add_span(one(address("::1")), "", 0)
+    h.add_one("0:0:0:0:0:0:0:1", address("::1"), "", 0)
+    h.add_one("six.example", address("::1"), "", 0)
+    h.add_one("", address("fe80::1"), "en0", 1)
+    h.add_one("", address("fe80::1"), "en1", 2)
+    assert h.total == 4
+    assert h.at(3).ip == "fe80::1%en1"
+    assert h.at(3).zone == 2
+    // A payload says the address without its zone.
+    assert in_url("fe80::1%en1") == "[fe80::1]"
 }
 
 test "discovery labels" {
@@ -248,7 +343,7 @@ test "discovery labels" {
 }
 
 test "pings" {
-    let sent = echo_request(1)
+    let sent = echo_request(1, false)
     // RFC 1071: adding up a packet with its checksum gives all ones.
     assert sent.len() == 16
     assert sent.view_of()[0] == 8
@@ -261,15 +356,24 @@ test "pings" {
     let reply = std.bytes.Bytes.new()
     reply.push_u64_be(0)
     reply.push_u64_be(token)
-    assert is_echo_reply(reply, token)
-    assert !is_echo_reply(reply, token - 1)
+    assert is_echo_reply(reply, token, false)
+    assert !is_echo_reply(reply, token - 1, false)
     // Our own request, as a raw socket sees it on loopback.
-    assert !is_echo_reply(echo_request(token), token)
+    assert !is_echo_reply(echo_request(token, false), token, false)
+    // RFC 4443 section 4: the same with other types, and never with a header.
+    let sent6 = echo_request(token, true)
+    assert sent6.view_of()[0] == 128
+    assert !is_echo_reply(sent6, token, true)
+    let reply6 = sent6.view_of().to_vec()
+    reply6[0] = 129
+    assert is_echo_reply(reply6, token, true)
+    assert !is_echo_reply(reply6, token, false)
+    assert !is_echo_reply(reply, token, true)
     let framed = std.bytes.Bytes.new()
     framed.push_byte(0x45)
     for _i in 0..19 { framed.push_byte(0) }
     framed.push_bytes(reply)
-    assert is_echo_reply(framed, token)
-    for n in 0..framed.len() { assert !is_echo_reply(framed.view_of()[0..n], token) }
-    for n in 0..reply.len() { assert !is_echo_reply(reply.view_of()[0..n], token) }
+    assert is_echo_reply(framed, token, false)
+    for n in 0..framed.len() { assert !is_echo_reply(framed.view_of()[0..n], token, false) }
+    for n in 0..reply.len() { assert !is_echo_reply(reply.view_of()[0..n], token, false) }
 }

@@ -42,6 +42,8 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--technique` / `-t`: one or more port scan techniques (section 6.3). By default, the ports decide: `connect` for TCP and `udp` for UDP. When given, it must match them: UDP ports without `udp`, or the other way round, are `E_USAGE`.
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
+- IPv6 works wherever IPv4 does: targets, `--exclude`, `--scope`, `BMAP_SCOPE`, `--resolver`, `--rdns`, discovery, scans and payloads. Networks are `2001:db8::/120` and ranges `2001:db8::1-2001:db8::2f`, or `2001:db8::1-2f`, where the end is the last group, in hexadecimal. A network with more than 16777216 addresses, such as a `/64`, is refused with `E_TARGET`, because it cannot be tried address by address.
+- A link-local address (`fe80::/10`) needs its zone, the interface it is on: `fe80::1%eth0`, `fe80::%eth0/120`. The zone stays in `host` and `ip`. A rule without a zone covers every one, and a zone in any other address is refused.
 - `--exclude <targets>`, `--exclude-ports <ports>`. Addresses are compared by value: any spelling of an IPv6 address matches, also when DNS gave it, and an IPv4-mapped one (`::ffff:10.0.0.1`) is that IPv4 host.
 - `--profile polite|normal|fast`: speed by name. It only sets defaults: `--rate`, `--concurrency` and `--timeout` override it wherever they are written.
 - `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it they go in natural order. Either way this is the order in which probes are handed to the workers. With more than one worker, neither the order in which packets leave nor the order of the events is promised: compare runs by host, port and protocol, not by line.
@@ -124,7 +126,7 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `arp` | ARP who-has on the local IPv4 segment. The most reliable method on a LAN; also returns MAC and vendor (OUI) | Yes |
 | `ndp` | IPv6 Neighbor Solicitation (the IPv6 equivalent of ARP) | Yes |
 | `arp-cache` | Reads the OS neighbor table (`ip neigh`, `/proc/net/arp`, `GetIpNetTable`). Passive, sends nothing | No |
-| `icmp-echo` | ICMP echo request (ping). IPv4 for now | No* |
+| `icmp-echo` | ICMP echo request (ping), and ICMPv6 for IPv6 | No* |
 | `icmp-timestamp` | ICMP timestamp request, often allowed when echo is blocked | Yes |
 | `icmp-netmask` | ICMP address mask request (legacy hosts) | Yes |
 | `tcp-syn:<ports>` | SYN to a few ports; any SYN-ACK or RST means the host is up | Yes |
@@ -228,8 +230,8 @@ This version sends payloads to UDP ports only. Payloads for TCP ports are refuse
 
 **Placeholders** (in `text:` and in built-in text payloads): `{host}` (target), `{port}` (target port), `{lhost}` / `{lport}` (local address and port of the socket), `{rand_hex:N}` (N random hex digits, new for each probe). Needed by protocols that carry addresses, such as SIP.
 
-- `{host}` is the target as it was given, so it can be a name. IPv6 addresses go in brackets, as in URLs.
-- `{lhost}` is the unspecified address (`0.0.0.0` or `[::]`) when the system does not tell which one it uses. That is always so for IPv6, except for `::1`.
+- `{host}` is the target as it was given, so it can be a name. IPv6 addresses go in brackets, as in URLs, and without their zone.
+- `{lhost}` is the unspecified address (`0.0.0.0` or `[::]`) when the system does not tell which one it uses.
 - A misspelt placeholder is an error. Other braces are plain text, so JSON needs no escaping; `\x7b` writes a literal `{`.
 
 **Which payload is sent**, from highest to lowest priority:
@@ -323,13 +325,15 @@ Added fields in the `port` event:
 src/
   main.blood        Entry point, target preparation, refusals
   cli.blood         Argument parsing
+  address.blood     IPv4 and IPv6 addresses and ranges as numbers  no effects
   targets.blood     Targets as address ranges, never expanded    no effects
   scope.blood       Allowlists and the public range limit        no effects
   ports.blood       Port lists (ports_data.blood: our top100)    no effects
   techniques.blood  Technique names and what is implemented      no effects
   payload.blood     --payload, and which payload each port gets  no effects
   engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
-  icmp.blood        ICMP sockets and echo packets                needs { IcmpSocket }
+  icmp.blood        ICMP echo packets                            no effects
+  system.blood      The three C functions that bmap declares     needs { System }
   order.blood       Shuffled order without a list (--seed)       no effects
   dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
   scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
@@ -342,13 +346,13 @@ src/
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
 
 
-bmap declares one C function, `socket()`, because the standard library opens no ICMP sockets. It lives in `src/icmp.blood` as the service `IcmpSocket`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
+bmap declares three C functions, for what the standard library does not offer: `socket()` for ICMP, `if_nametoindex()` for IPv6 zones, and `getsockname()` for `{lhost}`. They live in `src/system.blood` as the service `System`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
 
 Blood's effect system makes the capabilities auditable: `report.blood` cannot open sockets, and `package.blood` does not grant filesystem access to any module.
 
 ## 9. Safety
 
-- Refuses more than a `/24` of public addresses without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
+- Refuses more than 256 public addresses, an IPv4 `/24` or an IPv6 `/120`, without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
 - `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist that is empty or that bmap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
 - Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
@@ -408,9 +412,9 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 - **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
 - **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads).
-- **v0.2.2**: `icmp-echo` discovery over IPv4, `commit` in `version`, a schema for `describe`.
+- **v0.2.2**: `icmp-echo` discovery, IPv6 everywhere, `commit` in `version`, a schema for `describe`.
 - **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
-- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
+- **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`, over IPv4 and IPv6.
 - **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
 - **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
 
@@ -418,7 +422,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 - **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
-- `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket. The library has no `getsockname` for addresses either: bmap finds `{lhost}` by trying to bind.
+- `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
 - Intel macOS and Windows builds, blocked on the compiler (section 11).

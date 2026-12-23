@@ -7,6 +7,6 @@ Package {
     toolchain: "0.0.19"
     // Only the capabilities a network mapper needs. No filesystem access.
     caps: [.Net, .Stdio, .Env, .Clock, .Scheduler, .Process]
-    // One C function, for ICMP sockets: src/icmp.blood. scripts/check.py accepts no other.
-    ffi: Ffi { symbols: ["socket"] }
+    // Three C functions, all in src/system.blood. scripts/check.py accepts no other.
+    ffi: Ffi { symbols: ["getsockname", "if_nametoindex", "socket"] }
 }

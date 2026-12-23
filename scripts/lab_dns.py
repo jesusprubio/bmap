@@ -1,5 +1,6 @@
 """DNS server of the test lab (RFC 1035). Knows three names and answers "no such
 host" to everything else."""
+import select
 import socket
 
 A, PTR, AAAA = 1, 12, 28
@@ -7,12 +8,15 @@ RECORDS = {
     ("two.lab", A): [socket.inet_aton("192.0.2.10"), socket.inet_aton("192.0.2.77")],
     ("six.lab", AAAA): [socket.inet_pton(socket.AF_INET6, "2001:db8::6")],
     ("10.2.0.192.in-addr.arpa", PTR): [b"\x07printer\x03lab\x00"],
+    ("0.1" + ".0" * 22 + ".8.b.d.0.1.0.0.2.ip6.arpa", PTR): [b"\x08printer6\x03lab\x00"],
 }
 KNOWN = {name for name, _ in RECORDS}
 
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-sock.bind(("127.0.0.1", 53))
+socks = [socket.socket(family, socket.SOCK_DGRAM) for family in (socket.AF_INET, socket.AF_INET6)]
+for sock, address in zip(socks, ("127.0.0.1", "::1")):
+    sock.bind((address, 53))
 while True:
+    sock = select.select(socks, [], [])[0][0]
     query, peer = sock.recvfrom(512)
     if len(query) < 17:
         continue

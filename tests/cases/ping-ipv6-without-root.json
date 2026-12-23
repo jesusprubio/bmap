@@ -1,0 +1,89 @@
+{
+  "v": 1,
+  "name": "ping-ipv6-without-root",
+  "description": "The same without root, when the system allows pings to the group of the user.",
+  "args": [
+    "discover",
+    "2001:db8::10",
+    "2001:db8::77",
+    "2001:db8::250",
+    "--discover",
+    "icmp-echo",
+    "--only",
+    "all",
+    "--timeout",
+    "200ms",
+    "--retries",
+    "1"
+  ],
+  "requires": [
+    "lab",
+    "privileged"
+  ],
+  "run_as": 65533,
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 3,
+        "ports": 0,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "icmp-echo"
+        ],
+        "args": [
+          "discover",
+          "2001:db8::10",
+          "2001:db8::77",
+          "2001:db8::250",
+          "--discover",
+          "icmp-echo",
+          "--only",
+          "all",
+          "--timeout",
+          "200ms",
+          "--retries",
+          "1"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::10",
+        "ip": "2001:db8::10",
+        "state": "up",
+        "technique": "icmp-echo",
+        "reason": "echo-reply"
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::77",
+        "ip": "2001:db8::77",
+        "state": "down",
+        "technique": "icmp-echo"
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::250",
+        "ip": "2001:db8::250",
+        "state": "down",
+        "technique": "icmp-echo"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

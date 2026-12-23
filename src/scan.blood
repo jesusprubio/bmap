@@ -77,7 +77,7 @@ priv fn supervise(c: Control, active: std.sync.Atomic<u64>, w: std.sys.SignalWat
 
 /// Finds which hosts are up. An accepted or a refused connection both prove that something
 /// answers, and so does the answer to a ping.
-priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter, hosts: Hosts, how: Discovery, state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { IcmpSocket, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter, hosts: Hosts, how: Discovery, state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { System, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let total = hosts.total * how.len()
     while !c.stopped() {
         let i = next.fetch_add(1, std.sync.Ordering.Relaxed)
@@ -88,7 +88,7 @@ priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter,
         // One answer is enough.
         if state[host].load(std.sync.Ordering.Acquire) == HOST_SILENT {
             let h = hosts.at(host)
-            let outcome = match port { .Some(n) => probe(c, h.ip, n, false), .None => ping(c, h.ip) }
+            let outcome = match port { .Some(n) => probe(c, h, n, false), .None => ping(c, h) }
             let reason = match outcome {
                 Outcome.Open { .. } => if port is .Some(_) { "connect-ok" } else { "echo-reply" },
                 Outcome.Closed { .. } => "connect-refused",
@@ -100,7 +100,7 @@ priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter,
                 let (_, first) = state[host].compare_exchange(HOST_SILENT, HOST_ANSWERED, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
                 if first {
                     // Asked before taking the lock: a slow DNS server must not hold the others.
-                    let names: Vec<str> = if resolvers.len() > 0 { dns_names(c, resolvers, h.ip) } else { Vec.new() }
+                    let names: Vec<str> = if resolvers.len() > 0 { dns_names(c, resolvers, h.at) } else { Vec.new() }
                     out.with { mut _t => send(c, r, host_event(h, true, technique, reason, names)) }
                 }
             }
@@ -125,7 +125,7 @@ priv fn failure(host: str, port: Option<u16>, what: str) -> Event {
 }
 
 /// Sends every probe to the hosts whose indices are in `ups`, or on every host when `everyone`.
-priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, probes: Probes, banner: bool, state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, probes: Probes, banner: bool, state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { System, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let n = if everyone { hosts.total } else { ups.len() }
     let total = n * probes.len()
     while !c.stopped() {
@@ -138,7 +138,7 @@ priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u
         let udp = probes.is_udp(k)
         let port = probes.port(k)
         let h = hosts.at(host)
-        let (outcome, size): (Outcome, u64) = if udp { probe_udp(c, h, port, probes.payload(k)) } else { (probe(c, h.ip, port, banner), 0) }
+        let (outcome, size): (Outcome, u64) = if udp { probe_udp(c, h, port, probes.payload(k)) } else { (probe(c, h, port, banner), 0) }
         match outcome {
             Outcome.Open { ms, service } => {
                 state[host].store(HOST_ANSWERED, std.sync.Ordering.Release)
@@ -170,7 +170,7 @@ priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u
 }
 
 /// Runs discovery and the port scan, and returns the exit code.
-pub fn run_scan(c: Control, o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: Discovery, resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { IcmpSocket, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
+pub fn run_scan(c: Control, o: Options, resolvers: [str], hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: Discovery, resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { System, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
     let state: Vec<std.sync.Atomic<u8>> = Vec.new()
     for _i in 0..hosts.total { state.push(std.sync.Atomic.new(HOST_SILENT)) }
     let out = std.sync.Mutex.new(Tally { open: 0, closed: 0, filtered: 0, silent: 0, failed: 0, unsettled: Vec.new() })
@@ -178,7 +178,7 @@ pub fn run_scan(c: Control, o: Options, hosts: Hosts, ports: PortSet, payloads: 
     let show_all = o.only == "all"
 
     // DNS servers, only when names are wanted.
-    let namers: Vec<str> = if o.rdns { o.resolvers.clone() } else { Vec.new() }
+    let namers: Vec<str> = if o.rdns { resolvers.to_vec() } else { Vec.new() }
     // Name lookups may have used up the budget already.
     let late = c.expired()
     let label = discovery.label()

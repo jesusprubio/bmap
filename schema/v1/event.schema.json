@@ -64,6 +64,10 @@
         },
         {
           "format": "ipv6"
+        },
+        {
+          "pattern": "^fe[89ab][0-9a-f]:[0-9a-f:]+%[!-~]{1,15}$",
+          "description": "A link-local IPv6 address with its zone, the interface it is on (RFC 4007)."
         }
       ]
     },

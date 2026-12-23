@@ -1,0 +1,83 @@
+{
+  "v": 1,
+  "name": "discover-ipv6-up-and-down",
+  "description": "TCP discovery over IPv6 works as over IPv4.",
+  "args": [
+    "discover",
+    "2001:db8::10",
+    "2001:db8::77",
+    "2001:db8::250",
+    "--only",
+    "all",
+    "--timeout",
+    "200ms",
+    "--retries",
+    "0"
+  ],
+  "requires": [
+    "lab"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 3,
+        "ports": 0,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "tcp-connect:80,443"
+        ],
+        "args": [
+          "discover",
+          "2001:db8::10",
+          "2001:db8::77",
+          "2001:db8::250",
+          "--only",
+          "all",
+          "--timeout",
+          "200ms",
+          "--retries",
+          "0"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::10",
+        "ip": "2001:db8::10",
+        "state": "up",
+        "technique": "tcp-connect:80,443",
+        "reason": "connect-refused"
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::77",
+        "ip": "2001:db8::77",
+        "state": "down",
+        "technique": "tcp-connect:80,443"
+      },
+      {
+        "v": 1,
+        "type": "host",
+        "host": "2001:db8::250",
+        "ip": "2001:db8::250",
+        "state": "down",
+        "technique": "tcp-connect:80,443"
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

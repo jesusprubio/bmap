@@ -20,7 +20,7 @@
         "type": "error",
         "code": "E_SCOPE",
         "message": "BMAP_SCOPE is not valid: intranet",
-        "hint": "Use a comma-separated list of IPv4 addresses, CIDRs or ranges."
+        "hint": "Use a comma-separated list of IP addresses, CIDRs or ranges."
       },
       {
         "v": 1,

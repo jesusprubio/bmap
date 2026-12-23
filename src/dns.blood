@@ -107,10 +107,22 @@ pub fn dns_answer(raw: [u8], id: u16, kind: u16) -> Answer {
     Answer.Values { list }
 }
 
-/// The name that holds the PTR record of an IPv4 address (RFC 1035 section 3.5).
-pub fn reverse_name(ip: str) -> Option<str> {
-    let .Some(bits) = parse_v4(ip) else { return .None }
-    .Some("${bits % 256}.${bits / 256 % 256}.${bits / 65536 % 256}.${bits / 16777216}.in-addr.arpa")
+/// The name that holds the PTR record of an address: its octets backwards in IPv4 (RFC 1035
+/// section 3.5), its hexadecimal digits in IPv6 (RFC 3596 section 2.5).
+pub fn reverse_name(ip: Ip) -> str {
+    let bits = ip.lo
+    if !ip.v6 { return "${bits % 256}.${bits / 256 % 256}.${bits / 65536 % 256}.${bits / 16777216}.in-addr.arpa" }
+    let digits = "0123456789abcdef"
+    let out = ""
+    for word in [ip.lo, ip.hi] {
+        let rest = word
+        for _i in 0..16 {
+            out.push(digits[rest % 16..rest % 16 + 1])
+            out.push(".")
+            rest /= 16
+        }
+    }
+    "${out}ip6.arpa"
 }
 
 priv fn ask(c: Control, server: std.sys.SocketAddr, name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
@@ -160,7 +172,6 @@ pub fn dns_lookup(c: Control, servers: [str], name: str, kind: u16) -> Answer ne
 }
 
 /// The names that the PTR records of `ip` give, or none.
-pub fn dns_names(c: Control, servers: [str], ip: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock } {
-    let .Some(name) = reverse_name(ip) else { return Vec.new() }
-    match dns_lookup(c, servers, name, DNS_PTR) { Answer.Values { list } => list, _ => Vec.new() }
+pub fn dns_names(c: Control, servers: [str], ip: Ip) -> Vec<str> needs { std.sys.Net, std.sys.Clock } {
+    match dns_lookup(c, servers, reverse_name(ip), DNS_PTR) { Answer.Values { list } => list, _ => Vec.new() }
 }
