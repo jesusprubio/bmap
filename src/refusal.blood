@@ -32,12 +32,12 @@ pub fn unsupported(technique: str, message: str, hint: str) -> Refusal {
 
 /// The process exit code for a refusal that stops bmap before scanning.
 pub fn Refusal.exit_code(r: Refusal) -> u8 {
-    if r.code == "E_USAGE" || r.code == "E_TARGET" { 2u8 }
-    else if r.code == "E_SCOPE" { 3u8 }
-    else if r.code == "E_BUDGET" { 4u8 }
-    else if r.code == "E_PRIVILEGE" || r.code == "E_UNSUPPORTED" { 6u8 }
-    else if r.code == "E_INTERNAL" { 5u8 }
-    else { 1u8 }
+    if r.code == "E_USAGE" || r.code == "E_TARGET" { 2 }
+    else if r.code == "E_SCOPE" { 3 }
+    else if r.code == "E_BUDGET" { 4 }
+    else if r.code == "E_PRIVILEGE" || r.code == "E_UNSUPPORTED" { 6 }
+    else if r.code == "E_INTERNAL" { 5 }
+    else { 1 }
 }
 
 /// The `error` event for `r`.
@@ -54,10 +54,10 @@ pub fn Refusal.event(r: Refusal) -> Event {
 /// A `summary` event for a run that stopped before scanning.
 pub fn empty_summary(exit: u8) -> Event {
     let e = Event.new("summary")
-    e.put_u64("open", 0u64)
-    e.put_u64("closed", 0u64)
-    e.put_u64("filtered", 0u64)
-    e.put_u64("duration_ms", 0u64)
+    e.put_u64("open", 0)
+    e.put_u64("closed", 0)
+    e.put_u64("filtered", 0)
+    e.put_u64("duration_ms", 0)
     e.put_bool("partial", false)
     e.put_u64("exit", exit.to_u64())
     e

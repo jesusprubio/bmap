@@ -29,10 +29,10 @@ pub fn parse_allow(label: str, items: [str], hint: str) -> Allow fails { Refusal
             Target.V4 { span } => spans.push(span),
             _ => { fail bad },
         }
-        if text.len() > 0u64 { text.push(",") }
+        if text.len() > 0 { text.push(",") }
         text.push(item)
     }
-    if spans.len() == 0u64 { fail out_of_scope("$label is empty", "Set it to the ranges that may be scanned, or unset it.") }
+    if spans.len() == 0 { fail out_of_scope("$label is empty", "Set it to the ranges that may be scanned, or unset it.") }
     Allow { label: label.clone(), text, hint: hint.clone(), spans: merge(spans) }
 }
 
@@ -47,8 +47,8 @@ pub fn Allow.check(a: Allow, token: str, span: Option<Span>) fails { Refusal } {
 pub fn public_count(spans: [Span]) -> u64 fails { Refusal } {
     let special: Vec<Span> = Vec.new()
     for b in special_blocks() { match parse_target(b)? { Target.V4 { span } => special.push(span), _ => () } }
-    let n: u64 = 0u64
-    for s in subtract(merge(spans), merge(special)) { n = n + s.hi - s.lo + 1u64 }
+    let n: u64 = 0
+    for s in subtract(merge(spans), merge(special)) { n += s.hi - s.lo + 1 }
     n
 }
 

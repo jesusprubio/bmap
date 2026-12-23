@@ -6,9 +6,9 @@ priv fn platform() -> str {
 
 /// What `describe`, `schema`, `version`, `techniques` and `payloads` print: one line of JSON.
 pub fn document(o: Options) -> str fails { Refusal } {
-    let name: Option<str> = if o.operands.len() > 0u64 { .Some(o.operands[0u64].clone()) } else { .None }
-    if o.operands.len() > 1u64 || (name is .Some(_) && o.command != "schema" && o.command != "payloads") {
-        fail usage("${o.command} got an unexpected argument ${o.operands[o.operands.len() - 1u64]}", DESCRIBE_HINT)
+    let name: Option<str> = if o.operands.len() > 0 { .Some(o.operands[0].clone()) } else { .None }
+    if o.operands.len() > 1 || (name is .Some(_) && o.command != "schema" && o.command != "payloads") {
+        fail usage("${o.command} got an unexpected argument ${o.operands[o.operands.len() - 1]}", DESCRIBE_HINT)
     }
     let text = if o.command == "version" {
         "{\"v\":1,\"version\":${json_str(VERSION)},\"schema\":1,\"platform\":${json_str(platform())}}"

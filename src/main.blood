@@ -14,19 +14,19 @@ priv fn stdin_targets() -> Vec<str> needs { std.sys.Stdio } fails { Refusal } {
     loop {
         let r = try std.sys.Stdio.read_in(mut raw)
         match r {
-            .Ok(n) => { if n == 0u64 { break } },
+            .Ok(n) => { if n == 0 { break } },
             .Err(_) => { fail usage("cannot read targets from standard input", DESCRIBE_HINT) },
         }
-        if raw.len() > 16777216u64 { fail usage("more than 16 MiB of targets on standard input", DESCRIBE_HINT) }
+        if raw.len() > 16777216 { fail usage("more than 16 MiB of targets on standard input", DESCRIBE_HINT) }
     }
     let out: Vec<str> = Vec.new()
     let text = std.text.from_utf8_lossy(raw.view_of())
     for line in text.split("\n") {
         let end = try { line.find("#")? } catch { NotFound { .. } => line.len() }
-        let kept = line[0u64..end].clone()
+        let kept = line[0..end].clone()
         let clean = kept.replace("\t", " ").replace("\r", " ").replace(",", " ")
         for word in clean.split(" ") {
-            if word.len() > 0u64 { out.push(word.clone()) }
+            if word.len() > 0 { out.push(word.clone()) }
         }
     }
     out
@@ -37,10 +37,10 @@ priv fn allowlists(o: Options) -> Vec<Allow> needs { std.sys.Env } fails { Refus
     let out: Vec<Allow> = Vec.new()
     if std.sys.Env.var("BMAP_SCOPE") is .Some(text) {
         let items: Vec<str> = Vec.new()
-        for part in text.split(",") { let p = part.trim(); if p.len() > 0u64 { items.push(p.clone()) } }
+        for part in text.split(",") { let p = part.trim(); if p.len() > 0 { items.push(p.clone()) } }
         out.push(parse_allow("BMAP_SCOPE", items, "BMAP_SCOPE is set by the operator; flags can only narrow it.")?)
     }
-    if o.scope.len() > 0u64 {
+    if o.scope.len() > 0 {
         out.push(parse_allow("--scope", o.scope, "Add the target to --scope, or remove it from the targets.")?)
     }
     out
@@ -55,7 +55,7 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sy
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
     }
-    if tokens.len() == 0u64 { fail usage("no targets on standard input", DESCRIBE_HINT) }
+    if tokens.len() == 0 { fail usage("no targets on standard input", DESCRIBE_HINT) }
     let allow = allowlists(o)?
     let holes: Vec<Span> = Vec.new()
     let not_v6: Vec<str> = Vec.new()
@@ -96,9 +96,9 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Dns, std.sys.Env, std.sy
                     .Ok(list) => list,
                     .Err(e) => { out.unresolved.push(unresolved(host, e)); Vec.new() },
                 }
-                if found.len() == 0u64 { continue }
+                if found.len() == 0 { continue }
                 // One address per name: the first IPv4 one, or the first of any kind.
-                let ip = found[0u64].clone()
+                let ip = found[0].clone()
                 for f in found { if parse_v4(f) is .Some(_) { ip = f.clone(); break } }
                 let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
                 for a in allow { a.check("$token ($ip)", span)? }
@@ -138,21 +138,21 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     let started = std.sys.Clock.now()
     check_scan_techniques(o.techniques)?
     let ports = parse_ports(o.ports, o.exclude_ports)?
-    if ports.udp.len() > 0u64 { fail unsupported("udp", "technique udp is not available in this version", TECHNIQUES_HINT) }
-    if o.payloads.len() > 0u64 { fail unsupported("", "--payload is not available in this version", "It arrives with UDP scanning. Run `bmap payloads` to see the library.") }
+    if ports.udp.len() > 0 { fail unsupported("udp", "technique udp is not available in this version", TECHNIQUES_HINT) }
+    if o.payloads.len() > 0 { fail unsupported("", "--payload is not available in this version", "It arrives with UDP scanning. Run `bmap payloads` to see the library.") }
     if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
     let discovery = discovery_ports(o.discover)?
-    if o.command == "discover" && discovery.len() == 0u64 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
+    if o.command == "discover" && discovery.len() == 0 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
     let p = prepare(o)?
     let interrupted = "cannot watch for signals"
     let w = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch { std.sys.IoError { .. } => { fail Refusal { code: "E_INTERNAL", message: interrupted, hint: "Report it as a bug." } } }
 
     let e = Event.new("start")
     e.put_u64("targets", p.hosts.total)
-    e.put_u64("ports", if o.command == "discover" { 0u64 } else { ports.tcp.len() })
+    e.put_u64("ports", if o.command == "discover" { 0 } else { ports.tcp.len() })
     e.put_str("ts", std.time.format_rfc3339(std.sys.Clock.wall()))
     let used: Vec<str> = Vec.new()
-    if discovery.len() > 0u64 { used.push(o.discover.clone()) }
+    if discovery.len() > 0 { used.push(o.discover.clone()) }
     if o.command != "discover" { used.push("connect") }
     e.put_raw("techniques", json_str_list(used))
     e.put_raw("args", json_str_list(o.args))
@@ -170,7 +170,7 @@ priv fn run(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std
         fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
     }
     let text = document(o)?
-    if write_text(text) { 0u8 } else { 1u8 }
+    if write_text(text) { 0 } else { 1 }
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Signals } {

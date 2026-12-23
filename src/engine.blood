@@ -38,20 +38,20 @@ pub enum Outcome {
 
 priv struct Reply { ms: u64, service: Option<Service>, own_port: u16 }
 
-pub fn Control.stopped(c: Control) -> bool { c.stop.load(std.sync.Ordering.Acquire) != 0u64 }
+pub fn Control.stopped(c: Control) -> bool { c.stop.load(std.sync.Ordering.Acquire) != 0 }
 
 /// Stops the run. The first reason wins.
 pub fn Control.halt(c: Control, why: u64) {
-    let _ = c.stop.compare_exchange(0u64, why, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+    let _ = c.stop.compare_exchange(0, why, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
 }
 
 /// Milliseconds a probe may take now: `want`, or less when the budget is about to end.
 priv fn Control.allowed_ms(c: Control, want: u64) -> u64 needs { std.sys.Clock } {
-    if c.stopped() { return 0u64 }
-    if c.deadline_ns == 0u64 { return want }
+    if c.stopped() { return 0 }
+    if c.deadline_ns == 0 { return want }
     let now = std.sys.Clock.now()
-    if now >= c.deadline_ns { c.halt(STOP_BUDGET); return 0u64 }
-    let left = (c.deadline_ns - now) / NS_PER_MS + 1u64
+    if now >= c.deadline_ns { c.halt(STOP_BUDGET); return 0 }
+    let left = (c.deadline_ns - now) / NS_PER_MS + 1
     if left < want { left } else { want }
 }
 
@@ -66,9 +66,9 @@ priv fn Control.pace(c: Control) needs { std.sys.Clock } {
         while !c.stopped() {
             let t = std.sys.Clock.now()
             if t >= mine { break }
-            if c.deadline_ns != 0u64 && t >= c.deadline_ns { c.halt(STOP_BUDGET); break }
+            if c.deadline_ns != 0 && t >= c.deadline_ns { c.halt(STOP_BUDGET); break }
             let left = mine - t
-            std.sys.Clock.sleep(std.time.nanos(if left > 50000000u64 { 50000000u64 } else { left }))
+            std.sys.Clock.sleep(std.time.nanos(if left > 50000000 { 50000000 } else { left }))
         }
         break
     }
@@ -80,29 +80,29 @@ priv fn listen_banner(fd: std.os.Fd, wait_ms: u64) -> Option<Service> needs { st
     let end = std.sys.Clock.now() + wait_ms * NS_PER_MS
     let ready = try std.sys.Net.set_nonblocking(fd, true)
     if ready is .Err(_) { return .None }
-    let pause: u64 = 1u64
+    let pause: u64 = 1
     while std.sys.Clock.now() < end {
-        let got = try std.sys.Net.recv_upto(fd, mut raw, 1024u64)
+        let got = try std.sys.Net.recv_upto(fd, mut raw, 1024)
         match got {
             .Ok(_) => { break },
             .Err(e) => match e.kind {
                 std.sys.IoKind.WouldBlock => {
                     std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
-                    if pause < 20u64 { pause = pause * 2u64 }
+                    if pause < 20 { pause *= 2 }
                 },
                 _ => { break },
             },
         }
     }
-    if raw.len() == 0u64 { .None } else { .Some(identify(raw.view_of())) }
+    if raw.len() == 0 { .None } else { .Some(identify(raw.view_of())) }
 }
 
 priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms: u64) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     let t0 = std.sys.Clock.now()
-    let limit = std.os.Timespec { sec: (timeout_ms / 1000u64).to_i64(), nsec: (timeout_ms % 1000u64 * NS_PER_MS).to_i64() }
+    let limit = std.os.Timespec { sec: (timeout_ms / 1000).to_i64(), nsec: (timeout_ms % 1000 * NS_PER_MS).to_i64() }
     let fd = std.sys.Net.connect(addr, .Some(limit))?
     let ms = (std.sys.Clock.now() - t0) / NS_PER_MS
-    let own_port = std.sys.Net.local_port(fd) ?? 0u16
+    let own_port = std.sys.Net.local_port(fd) ?? 0
     let service: Option<Service> = if c.banner && own_port != addr_port { listen_banner(fd, c.allowed_ms(c.timeout_ms)) } else { .None }
     std.sys.Net.close_quiet(move fd)
     Reply { ms, service, own_port }
@@ -111,20 +111,20 @@ priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms
 /// Connects to one port, repeating after a timeout up to `--retries` times.
 pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std.sys.Clock } {
     let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
-    let tries: u64 = 0u64
-    let starved: u64 = 0u64
-    let echoes: u64 = 0u64
+    let tries: u64 = 0
+    let starved: u64 = 0
+    let echoes: u64 = 0
     loop {
         c.pace()
         let ms = c.allowed_ms(c.timeout_ms)
-        if ms == 0u64 { return Outcome.Stopped }
+        if ms == 0 { return Outcome.Stopped }
         let t0 = std.sys.Clock.now()
         let r = try session(addr, port, c, ms)
         let e = match r {
             .Ok(reply) => {
                 // Scanning this machine, a socket whose own port is the target port connects to
                 // itself (RFC 9293 section 3.5, simultaneous open). Ask again from another port.
-                if reply.own_port == port && echoes < 5u64 { echoes = echoes + 1u64; continue }
+                if reply.own_port == port && echoes < 5 { echoes += 1; continue }
                 if reply.own_port == port { return Outcome.Closed { ms: reply.ms } }
                 return Outcome.Open { ms: reply.ms, service: reply.service }
             },
@@ -142,16 +142,16 @@ pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std
         if code == std.os.ETIMEDOUT {
             // A timeout cut short by the budget says nothing about the port.
             if ms < c.timeout_ms { c.halt(STOP_BUDGET); return Outcome.Stopped }
-            tries = tries + 1u64
+            tries += 1
             if tries > c.retries { return Outcome.Filtered }
             continue
         }
         if code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN {
             return Outcome.Unreachable { code }
         }
-        if (code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR) && starved < 100u64 {
+        if (code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR) && starved < 100 {
             // Out of descriptors or local ports: wait for other probes to finish.
-            starved = starved + 1u64
+            starved += 1
             std.sys.Clock.sleep(std.time.millis(20))
             continue
         }

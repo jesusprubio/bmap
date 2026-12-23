@@ -70,20 +70,20 @@ pub fn json_str(s: str) -> str {
     let run: u64 = 0
     for i in 0..s.len() {
         let b = s.byte(i)
-        if b == 34u8 || b == 92u8 || b < 32u8 {
+        if b == '"' || b == '\\' || b < 32 {
             if i > run { out.push(s[run..i].clone()) }
-            run = i + 1u64
-            if b == 34u8 { out.push("\\\"") }
-            else if b == 92u8 { out.push("\\\\") }
-            else if b == 10u8 { out.push("\\n") }
-            else if b == 13u8 { out.push("\\r") }
-            else if b == 9u8 { out.push("\\t") }
+            run = i + 1
+            if b == '"' { out.push("\\\"") }
+            else if b == '\\' { out.push("\\\\") }
+            else if b == '\n' { out.push("\\n") }
+            else if b == '\r' { out.push("\\r") }
+            else if b == '\t' { out.push("\\t") }
             else {
                 out.push("\\u00")
-                let hi = (b / 16u8).to_u64()
-                let lo = (b % 16u8).to_u64()
-                out.push(hex[hi..hi + 1u64].clone())
-                out.push(hex[lo..lo + 1u64].clone())
+                let hi = (b / 16).to_u64()
+                let lo = (b % 16).to_u64()
+                out.push(hex[hi..hi + 1].clone())
+                out.push(hex[lo..lo + 1].clone())
             }
         }
     }

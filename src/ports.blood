@@ -13,14 +13,14 @@ priv fn bad_ports(what: str) -> Refusal {
 priv fn port_number(text: str, whole: str) -> u64 fails { Refusal } {
     let bad = bad_ports(whole)
     let n = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => { fail bad }, std.Overflow { .. } => { fail bad } }
-    if n < 1u64 || n > 65535u64 { fail usage("port $n is out of range", "Ports go from 1 to 65535.") }
+    if n < 1 || n > 65535 { fail usage("port $n is out of range", "Ports go from 1 to 65535.") }
     n
 }
 
 /// Marks in `seen` every port that one comma-separated item names.
 priv fn mark(mut seen: Vec<bool>, item: str) fails { Refusal } {
     if item == "all" {
-        for i in 1u64..65536u64 { seen[i] = true }
+        for i in 1..65536 { seen[i] = true }
     } else if item == "top100" {
         for p in top_tcp() { seen[p.to_u64()] = true }
     } else if item == "top1000" {
@@ -30,23 +30,23 @@ priv fn mark(mut seen: Vec<bool>, item: str) fails { Refusal } {
         if dash == item.len() {
             seen[port_number(item, item)?] = true
         } else {
-            let lo = port_number(item[0u64..dash], item)?
-            let hi = port_number(item[dash + 1u64..item.len()], item)?
+            let lo = port_number(item[0..dash], item)?
+            let hi = port_number(item[dash + 1..item.len()], item)?
             if lo > hi { fail bad_ports("range $item: the start is after the end") }
-            for i in lo..hi + 1u64 { seen[i] = true }
+            for i in lo..hi + 1 { seen[i] = true }
         }
     }
 }
 
 priv fn empty_marks() -> Vec<bool> {
     let v: Vec<bool> = Vec.new()
-    for _i in 0u64..65536u64 { v.push(false) }
+    for _i in 0..65536 { v.push(false) }
     v
 }
 
 priv fn marked(seen: [bool], excluded: [bool]) -> Vec<u16> {
     let out: Vec<u16> = Vec.new()
-    for i in 1u64..65536u64 { if seen[i] && !excluded[i] { out.push(i.to_u16()) } }
+    for i in 1..65536 { if seen[i] && !excluded[i] { out.push(i.to_u16()) } }
     out
 }
 
@@ -56,10 +56,10 @@ priv fn mark_all(mut tcp: Vec<bool>, mut udp: Vec<bool>, spec: str) fails { Refu
     for raw in spec.split(",") {
         let item = raw.trim()
         if item.starts_with("T:") || item.starts_with("U:") || item.starts_with("S:") {
-            proto = item[0u64..1u64].clone()
-            item = item[2u64..item.len()].clone()
+            proto = item[0..1].clone()
+            item = item[2..item.len()].clone()
         }
-        if item.len() == 0u64 { fail bad_ports("list $spec: empty item") }
+        if item.len() == 0 { fail bad_ports("list $spec: empty item") }
         if proto == "T" { mark(mut tcp, item)? }
         else if proto == "U" { mark(mut udp, item)? }
         else { fail unsupported("sctp-init", "technique sctp-init is not available in this version", TECHNIQUES_HINT) }
@@ -72,8 +72,8 @@ pub fn parse_ports(spec: str, exclude: str) -> PortSet fails { Refusal } {
     mark_all(mut tcp, mut udp, spec)?
     let no_tcp = empty_marks()
     let no_udp = empty_marks()
-    if exclude.len() > 0u64 { mark_all(mut no_tcp, mut no_udp, exclude)? }
+    if exclude.len() > 0 { mark_all(mut no_tcp, mut no_udp, exclude)? }
     let set = PortSet { tcp: marked(tcp, no_tcp), udp: marked(udp, no_udp) }
-    if set.tcp.len() + set.udp.len() == 0u64 { fail usage("no ports left to scan", "Check --ports and --exclude-ports.") }
+    if set.tcp.len() + set.udp.len() == 0 { fail usage("no ports left to scan", "Check --ports and --exclude-ports.") }
     set
 }
