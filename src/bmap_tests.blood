@@ -169,3 +169,61 @@ test "a shuffled order visits every probe once" {
     let big: u64 = 16777216 * 65535
     assert Order.new(big, MAX_SEED).at(big - 1) < big
 }
+
+/// What a `--payload` value sends to port 9999 of 192.0.2.1, printable.
+priv fn sent(spec: str) -> str {
+    let r = try parse_choice(spec)
+    match r {
+        .Ok(c) => printable(c.payload.render("192.0.2.1", 9999, "10.0.0.2", 50000, 7)),
+        .Err(e) => e.code.clone(),
+    }
+}
+
+test "payload encodings, escapes and placeholders" {
+    assert sent("hex:deadBEEF") == "\\xde\\xad\\xbe\\xef"
+    assert sent("b64:aGk=") == "hi"
+    assert sent("empty") == ""
+    assert sent("text:a=b\\r\\n\\t\\\\\\x7bhost}") == "a=b\\x0d\\x0a\\x09\\{host}"
+    assert sent("text:{host}:{port} {lhost}:{lport}") == "192.0.2.1:9999 10.0.0.2:50000"
+    // Braces that are not a placeholder stay, so JSON needs no escaping.
+    assert sent("text:{\"a\":{}}") == "{\"a\":{}}"
+    assert sent("U:9999=text:x=1") == "x=1"
+    assert sent("text:{rand_hex:12}").len() == 12
+    assert sent("text:{rand_hex:4}{rand_hex:4}") != sent("text:{rand_hex:4}")
+    for bad in ["text:{hots}", "text:{rand_hex}", "text:{rand_hex:0}", "text:{rand_hex:1401}", "text:{port:1}", "text:\\q", "text:\\", "text:\\x4", "text:\\xzz", "hex:abc", "hex:zz", "b64:?", "file", "=empty", "builtin:none"] {
+        assert sent(bad) == "E_USAGE"
+    }
+    assert sent("builtin:http-get") == "E_UNSUPPORTED"
+}
+
+test "IPv6 addresses go in brackets" {
+    let c = parse_choice("text:{host} {lhost}")?
+    assert printable(c.payload.render("2001:db8::1", 1, "::", 2, 0)) == "[2001:db8::1] [::]"
+}
+
+test "every built-in UDP payload can be sent" {
+    let count: u64 = 0
+    for port in 1..65536 {
+        if udp_payload_name(port.to_u16()) is .Some(name) {
+            count += 1
+            assert builtin_payload(name)?.render("192.0.2.1", 1, "10.0.0.2", 2, 3).len() > 0
+        }
+    }
+    assert count == 9
+}
+
+test "which payload a port gets" {
+    let choices = [parse_choice("U:1-9=hex:01")?, parse_choice("hex:0203")?, parse_choice("U:5=hex:040506")?]
+    let got = choose_payloads(choices, [4, 5, 53])?
+    let sizes: Vec<u64> = Vec.new()
+    for k in got.pick { sizes.push(got.list[k].render("h", 1, "l", 2, 3).len()) }
+    assert sizes == [1, 3, 2]
+    let plain = choose_payloads([], [53, 54])?
+    assert plain.list[plain.pick[0]].name == "dns-version-bind"
+    assert plain.list[plain.pick[1]].source == "empty"
+    // One that no port would get is an error, not something to ignore.
+    let unused = try choose_payloads(choices, [4, 5])
+    assert unused is .Err(_)
+    let none = try choose_payloads([parse_choice("empty")?], [])
+    assert none is .Err(_)
+}

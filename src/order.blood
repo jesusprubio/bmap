@@ -21,7 +21,7 @@ priv fn gcd(a: u64, b: u64) -> u64 {
 
 /// The finalizer of SplitMix64 (Steele, Lea and Flood, 2014), which spreads nearby seeds.
 @overflow(wrap)
-priv fn scramble(seed: u64) -> u64 {
+pub fn scramble(seed: u64) -> u64 {
     let z: u64 = seed + 11400714819323198485
     z = (z ^ (z >> 30)) * 13787848793156543929
     z = (z ^ (z >> 27)) * 10723151780598845931

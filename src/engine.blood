@@ -28,6 +28,8 @@ pub enum Outcome {
     Open { ms: u64, service: Option<Service> },
     Closed { ms: u64 },
     Filtered,
+    /// The host answered that it does not speak the protocol at all.
+    NoProtocol,
     /// The network said the host cannot be reached.
     Unreachable { code: i32 },
     /// The run ended before the probe could finish.
@@ -108,6 +110,24 @@ priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms
     Reply { ms, service, own_port }
 }
 
+priv fn os_code(e: std.sys.IoError) -> i32 {
+    match e.kind {
+        std.sys.IoKind.TimedOut => std.os.ETIMEDOUT,
+        std.sys.IoKind.Denied => std.os.EACCES,
+        std.sys.IoKind.Other { code } => code,
+        _ => 0i32,
+    }
+}
+
+priv fn is_unreachable(code: i32) -> bool {
+    code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN
+}
+
+/// Out of something that comes back when other probes finish.
+priv fn is_shortage(code: i32) -> bool {
+    code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR || code == std.os.ENOBUFS
+}
+
 /// Connects to one port, repeating after a timeout up to `--retries` times.
 pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std.sys.Clock } {
     let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
@@ -130,12 +150,7 @@ pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std
             },
             .Err(e) => e,
         }
-        let code: i32 = match e.kind {
-            std.sys.IoKind.TimedOut => std.os.ETIMEDOUT,
-            std.sys.IoKind.Denied => std.os.EACCES,
-            std.sys.IoKind.Other { code } => code,
-            _ => 0i32,
-        }
+        let code = os_code(e)
         if code == std.os.ECONNREFUSED || code == std.os.ECONNRESET {
             return Outcome.Closed { ms: (std.sys.Clock.now() - t0) / NS_PER_MS }
         }
@@ -146,16 +161,131 @@ pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std
             if tries > c.retries { return Outcome.Filtered }
             continue
         }
-        if code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EACCES || code == HOST_DOWN {
+        if is_unreachable(code) {
             return Outcome.Unreachable { code }
         }
-        if (code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.EADDRNOTAVAIL || code == std.os.EINTR) && starved < 100 {
+        if is_shortage(code) && starved < 100 {
             // Out of descriptors or local ports: wait for other probes to finish.
             starved += 1
             std.sys.Clock.sleep(std.time.millis(20))
             continue
         }
         return Outcome.Failed { what: "connect failed with system error $code" }
+    }
+}
+
+/// The address this machine uses to talk through a UDP socket bound to `own_port`. The
+/// standard library cannot tell it, so ask the system which address is taken: binding a second
+/// socket to the same port fails only there. When nothing says it, the unspecified address.
+priv fn local_host(ip: str, own_port: u16) -> str needs { std.sys.Net } {
+    if ip.contains(":") { return if ip == "::1" { "::1" } else { "::" } }
+    let addrs = std.sys.Net.local_addrs() ?? Vec.new()
+    for a in addrs {
+        let r = try try_bind(std.sys.SocketAddr.v4(a, own_port))
+        if r is .Err(e) { if os_code(e) == std.os.EADDRINUSE { return a.text() } }
+    }
+    "0.0.0.0"
+}
+
+priv fn try_bind(addr: std.sys.SocketAddr) needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.socket(addr.family(), std.sys.SockKind.Datagram)?
+    let r = try std.sys.Net.bind(fd, addr)
+    std.sys.Net.close_quiet(move fd)
+    match r { .Ok(_) => (), .Err(e) => { fail e } }
+}
+
+/// A UDP socket connected to `addr`, so that the system filters who answers and reports ICMP
+/// errors. macOS sends no empty datagram through a connected socket, so there an `early` one
+/// leaves just before connecting.
+priv fn open_udp(addr: std.sys.SocketAddr, early: bool) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.socket(addr.family(), std.sys.SockKind.Datagram)?
+    let nothing: Vec<u8> = Vec.new()
+    let sent: Result<u64, std.sys.IoError> = if early { try std.sys.Net.send_to(fd, addr, nothing) } else { .Ok(0) }
+    let done: Result<(), std.sys.IoError> = match sent { .Ok(_) => try std.sys.Net.connect_fd(fd, addr), .Err(e) => .Err(e) }
+    if done is .Err(e) {
+        std.sys.Net.close_quiet(move fd)
+        fail e
+    }
+    fd
+}
+
+/// Sends `bytes` and waits for an answer until `end`. True when one came; it may be empty.
+priv fn ask_udp(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: std.bytes.Bytes, sent: bool, end: u64) -> bool needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    if !sent {
+        if bytes.len() == 0 { let _ = std.sys.Net.send_to(fd, addr, bytes)? } else { std.sys.Net.send(fd, bytes)? }
+    }
+    let pause: u64 = 1
+    while !c.stopped() {
+        let raw = std.bytes.Bytes.new()
+        let got = try std.sys.Net.recv_upto(fd, mut raw, 4096)
+        match got {
+            .Ok(_) => { return true },
+            .Err(e) => { if !(e.kind is .WouldBlock) { fail e } },
+        }
+        if std.sys.Clock.now() >= end { break }
+        std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
+        if pause < 20 { pause *= 2 }
+    }
+    false
+}
+
+/// Sends `payload` to one UDP port, again after a timeout up to `--retries` times. Returns what
+/// happened and the size of the last datagram. `Filtered` means that nothing came back.
+pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, u64) needs { std.sys.Net, std.sys.Clock } {
+    let addr = try { std.sys.SocketAddr.parse_ip(h.ip, port)? } catch { std.Malformed { .. } => { return (Outcome.Failed { what: "bad address ${h.ip}" }, 0) } }
+    let early = payload.parts.len() == 0 && std.os.target() is .MacOs
+    let tries: u64 = 0
+    let starved: u64 = 0
+    let size: u64 = 0
+    loop {
+        c.pace()
+        let ms = c.allowed_ms(c.timeout_ms)
+        if ms == 0 { return (Outcome.Stopped, size) }
+        let t0 = std.sys.Clock.now()
+        let opened = try open_udp(addr, early)
+        let result: Result<bool, std.sys.IoError> = match opened {
+            .Err(e) => .Err(e),
+            .Ok(fd) => {
+                let own = std.sys.Net.local_port(fd) ?? 0
+                if own == port && starved < 100 {
+                    // On this machine the socket would talk to itself. Take another port.
+                    std.sys.Net.close_quiet(move fd)
+                    starved += 1
+                    continue
+                }
+                let local = if payload.names_local_host() { local_host(h.ip, own) } else { "" }
+                let bytes = payload.render(h.name, port, local, own, scramble(t0) ^ own.to_u64())
+                size = bytes.len()
+                t0 = std.sys.Clock.now()
+                let r = try ask_udp(c, fd, addr, bytes, early, t0 + ms * NS_PER_MS)
+                std.sys.Net.close_quiet(move fd)
+                r
+            },
+        }
+        let took = (std.sys.Clock.now() - t0) / NS_PER_MS
+        let e = match result {
+            .Ok(true) => { return (Outcome.Open { ms: took, service: .None }, size) },
+            .Ok(false) => {
+                // A timeout cut short says nothing about the port.
+                if c.stopped() { return (Outcome.Stopped, size) }
+                if ms < c.timeout_ms { c.halt(STOP_BUDGET); return (Outcome.Stopped, size) }
+                tries += 1
+                if tries > c.retries { return (Outcome.Filtered, size) }
+                continue
+            },
+            .Err(e) => e,
+        }
+        let code = os_code(e)
+        if code == std.os.ECONNREFUSED || code == std.os.ECONNRESET { return (Outcome.Closed { ms: took }, size) }
+        if code == std.os.ENOPROTOOPT { return (Outcome.NoProtocol, size) }
+        if is_unreachable(code) { return (Outcome.Unreachable { code }, size) }
+        if is_shortage(code) && starved < 100 {
+            starved += 1
+            std.sys.Clock.sleep(std.time.millis(20))
+            continue
+        }
+        return (Outcome.Failed { what: "sending failed with system error $code" }, size)
     }
 }
 

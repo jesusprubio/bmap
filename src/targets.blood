@@ -151,6 +151,20 @@ pub fn Hosts.add_one(mut h: Hosts, name: str, ip: str) {
     h.total += 1
 }
 
+/// The most bytes that `{host}` and the local address take in a payload, for any host.
+pub fn Hosts.widest(h: Hosts) -> (u64, u64) {
+    let host: u64 = 0
+    let local: u64 = 15
+    for s in h.sets {
+        let v6 = s.ip.contains(":")
+        // "[" + 39 characters + "]".
+        if v6 { local = 41 }
+        let n: u64 = if s.name.len() > 0 { s.name.len() } else if v6 { s.ip.len() + 2 } else { 15 }
+        if n > host { host = n }
+    }
+    (host, local)
+}
+
 pub fn Hosts.at(h: Hosts, index: u64) -> Host {
     let lo: u64 = 0
     let hi: u64 = h.sets.len()

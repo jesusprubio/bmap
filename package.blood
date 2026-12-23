@@ -1,7 +1,7 @@
 /// bmap: the first network mapper built for (and by) AI agents.
 Package {
     name: "bmap"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "src"
     entry: "bmap.main"
     toolchain: "0.0.19"

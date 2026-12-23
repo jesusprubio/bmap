@@ -15,7 +15,7 @@ warning. It checks:
    at least one case (except the ones listed in UNTESTABLE).
 5. README.md and docs/*.md: every line that starts with {"v": is a valid
    event (or a valid case), so the docs cannot drift from the schemas.
-6. data/payloads.json: schema, unique names, valid hex, known placeholders,
+6. data/payloads.json: schema, unique names, one payload per UDP port, valid hex, known placeholders,
    and the 1400-byte limit after expanding placeholders.
 7. No unknown files under tests/.
 8. src/generated.blood is up to date, and data/describe.json lists exactly
@@ -189,6 +189,9 @@ def expand(match):
     raise KeyError(match.group(0))
 
 
+udp_ports = [port for p in library.get("payloads", []) if p.get("proto") == "udp" for port in p.get("ports", [])]
+for dup in sorted({p for p in udp_ports if udp_ports.count(p) > 1}):
+    fail("data/payloads.json", f"UDP port {dup} has two default payloads")
 for p in library.get("payloads", []):
     where = f"data/payloads.json: {p.get('name')}"
     if p.get("encoding") == "hex":

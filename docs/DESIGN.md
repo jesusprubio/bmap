@@ -38,8 +38,8 @@ Every decision is checked against one question: *can an agent use it correctly o
 This section describes the full design. `bmap describe` says what the installed version accepts; the rest is refused with `E_UNSUPPORTED` or `E_USAGE`, never ignored.
 
 - Targets: IP, CIDR, hostname, or ranges (`10.0.0.1-20`). `-` reads from stdin.
-- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default, our own list), `all`; `top1000` once we have our own measurements. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`).
-- `--technique` / `-t`: one or more port scan techniques (section 6.3). Default `connect`, plus `udp` when UDP ports are given.
+- `--ports` / `-p`: `22,80,443`, `1-1024`, `top100` (default, our own list), `all`; `top1000` once we have our own measurements. Prefix with `T:`, `U:` or `S:` to mix protocols (`T:22,80,U:53,161`). `top100` is a list of TCP ports, so `U:top100` is refused.
+- `--technique` / `-t`: one or more port scan techniques (section 6.3). By default, the ports decide: `connect` for TCP and `udp` for UDP. When given, it must match them: UDP ports without `udp`, or the other way round, are `E_USAGE`.
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
 - `--exclude <targets>`, `--exclude-ports <ports>`.
@@ -49,7 +49,7 @@ This section describes the full design. `bmap describe` says what the installed 
 
 There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and bmap needs no access to the filesystem.
 - `--detect none|banner|full|agents` (default `banner`).
-- `--payload [<port-spec>=]<payload>`: what to send to UDP ports (and to TCP ports after connecting). Repeatable. See section 6.5.
+- `--payload [<port-spec>=]<payload>`: what to send to UDP ports (later also to TCP ports after connecting; until then `T:` is refused). Repeatable. See section 6.5.
 - `--show-response`: adds the first bytes of each reply (`response`, hex) to the `port` event.
 - `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
@@ -68,7 +68,7 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 | `wifi_client` | `mac`, `random_mac`, `bssid?` (associated AP), `probed_ssids?`, `signal_dbm`, `vendor?`, `technique` |
 | `bt_device` | `address`, `address_type`, `kind` (`classic`/`le`/`dual`), `name?`, `class?`, `appearance?`, `services?`, `manufacturer?`, `tx_power_dbm?`, `signal_dbm`, `connectable`, `technique` |
 | `error` | `code`, `message`, `hint?`, `host?`, `port?` |
-| `summary` | `open`, `closed`, `filtered`, `hosts_up`, `duration_ms`, `partial`, `exit` |
+| `summary` | `open`, `closed`, `filtered`, `open_filtered?` (UDP ports that said nothing), `hosts_up`, `duration_ms`, `partial`, `exit` |
 
 `service`: `name`, `product?`, `version?`, `tls?{version,cn,san,alpn}`, `banner?` (truncated to 256 bytes, escaped), `confidence` (0–1), `method` (`banner`/`probe`/`port-guess`), and per-protocol details (`http?`, `sip?`, `dns?`, `snmp?`, … see section 6.4).
 
@@ -162,7 +162,16 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `sctp-cookie-echo` | SCTP COOKIE ECHO: no reply = `open|filtered`, ABORT = closed | Yes |
 | `ip-proto` | Which IP protocols (TCP, UDP, ICMP, GRE, ESP…) the host supports | Yes |
 
-\** Without privileges, `udp` still works, but it can only tell "ICMP unreachable" apart on platforms that report it to the socket (Linux `IP_RECVERR`, Windows `WSAECONNRESET`). Elsewhere a missing reply is reported as `open|filtered`.
+\** Without privileges, `udp` reads the ICMP errors that the system reports to a connected socket. Linux and macOS report "port unreachable".
+
+How `udp` works, and what it cannot know:
+
+- Each attempt uses a new socket connected to the target, so the system drops datagrams from anyone else. An empty answer is an answer. An answer that arrives after `--timeout` is lost.
+- Silence is `open|filtered`, never a guess. By default only `open` ports are printed, so the summary counts the silent ones in `open_filtered`.
+- Many hosts limit how many ICMP errors they send (Linux, by default, to about one per second for each peer after a short burst). Closed ports beyond that limit look silent, so a scan of many ports of one host reports them as `open|filtered`. A lower `--rate` or more `--retries` recovers some. Pacing itself to that limit is still to do.
+- Hosts are found with `tcp-connect` first. A host that answers only over UDP needs `--discover none`.
+- "Protocol unreachable" is `filtered` with `icmp-proto-unreachable`. "Host unreachable" is treated as in `connect`, below.
+- macOS does not send an empty datagram through a connected socket, so there it leaves just before connecting. An ICMP error that comes back faster than that, which only a local target can do, is lost and the attempt counts as silent.
 
 How `connect` treats the less obvious answers:
 
@@ -202,29 +211,37 @@ $ bmap scan 10.0.0.5 -p U:9999 --payload hex:deadbeef
 $ bmap scan 10.0.0.0/24 -p U:53,5060,9999 --payload U:9999=text:'HELLO {host}\r\n' --payload U:5060=builtin:sip-options
 ```
 
+This version sends payloads to UDP ports only. Payloads for TCP ports are refused with `E_UNSUPPORTED`.
+
 **Syntax:** `--payload [<port-spec>=]<payload>`, repeatable.
 
-- `<port-spec>`: the same syntax as `--ports` (`U:5060`, `U:5060-5070`, `T:8080`). Without it, the payload applies to every scanned port of the protocol it is meant for (UDP by default).
+- `<port-spec>`: the same syntax as `--ports` (`U:5060`, `U:5060-5070`, `T:8080`), so a bare number is a TCP port. Without it, the payload applies to every scanned UDP port.
 - `<payload>`:
   - `hex:<bytes>`: raw bytes in hex.
   - `b64:<bytes>`: raw bytes in base64.
-  - `text:<string>`: UTF-8 text with escapes (`\r`, `\n`, `\t`, `\xNN`) and placeholders.
+  - `text:<string>`: UTF-8 text with escapes (`\r`, `\n`, `\t`, `\\`, `\xNN`) and placeholders.
   - `builtin:<name>`: an entry of the built-in library (`bmap payloads` lists them).
   - No `@<file>`: pass the bytes as `hex:` or `b64:` (`--payload b64:$(base64 -w0 probe.bin)`).
   - `empty`: an empty datagram (the classic behaviour).
 
 **Placeholders** (in `text:` and in built-in text payloads): `{host}` (target), `{port}` (target port), `{lhost}` / `{lport}` (local address and port of the socket), `{rand_hex:N}` (N random hex digits, new for each probe). Needed by protocols that carry addresses, such as SIP.
 
+- `{host}` is the target as it was given, so it can be a name. IPv6 addresses go in brackets, as in URLs.
+- `{lhost}` is the unspecified address (`0.0.0.0` or `[::]`) when the system does not tell which one it uses. That is always so for IPv6, except for `::1`.
+- A misspelt placeholder is an error. Other braces are plain text, so JSON needs no escaping; `\x7b` writes a literal `{`.
+
 **Which payload is sent**, from highest to lowest priority:
 
-1. A `--payload` whose `<port-spec>` matches the port.
-2. A `--payload` without `<port-spec>`.
+1. A `--payload` whose `<port-spec>` matches the port. If several do, the last one.
+2. A `--payload` without `<port-spec>`. If there are several, the last one.
 3. The built-in payload for that port (`data/payloads.json`), if any.
 4. An empty datagram.
 
+A `--payload` that no scanned port would get is an error, never ignored.
+
 Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|empty","name":"…","size":N}`, so the agent always knows which probe produced which answer.
 
-**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
+**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). It is checked for the longest target before any probe leaves. Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
 
 **Built-in library** (`data/payloads.json`, schema in `schema/v1/payloads.schema.json`): written by us from the public specifications (RFCs and protocol documents), each entry with its reference, under the project's MIT license. CI checks the format, the hex, the placeholders, and the size, and each entry was checked by parsing it with an independent implementation (dnspython, scapy, pysnmp).
 
@@ -308,6 +325,7 @@ src/
   scope.blood       Allowlists and the public range limit        no effects
   ports.blood       Port lists (ports_data.blood: our top100)    no effects
   techniques.blood  Technique names and what is implemented      no effects
+  payload.blood     --payload, and which payload each port gets  no effects
   engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
   order.blood       Shuffled order without a list (--seed)       no effects
   dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
@@ -318,7 +336,7 @@ src/
   generated.blood   The contract files, embedded by scripts/embed.py
 ```
 
-Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, UDP, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
+Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery), `wifi/`, `bt/`.
 
 
 Blood's effect system makes the capabilities auditable: `report.blood` cannot open sockets, and `package.blood` does not grant filesystem access to any module.
@@ -384,8 +402,8 @@ Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3
 Unprivileged techniques come first, because they work everywhere (Termux without root included).
 
 - **v0.1.0**: `connect`, `tcp-connect` discovery, NDJSON, banners, `--fields`, `--budget`, scope guards, `describe`/`schema`/`techniques`/`payloads`, CI builds.
-- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads), application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH).
-- **v0.3.0**: AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
+- **v0.2.0**: `udp` with the built-in payload library and `--payload` (custom payloads).
+- **v0.3.0**: application probes (HTTP, TLS, SIP, DNS, SNMP, NTP, SSH), `bmap probe`, `--show-response`, payloads for TCP ports, AI agent and service discovery (`--detect agents`), local discovery (`mdns`, `ssdp`, `llmnr`, `nbns`), `arp-cache`.
 - **v0.4.0**: Raw-packet techniques: `arp`, `ndp`, `icmp-*`, `syn`, `ack`, `fin`/`null`/`xmas`, `window`, `maimon`, `ip-proto`. IPv6 everywhere.
 - **v0.5.0**: Wi-Fi (`wifi-scan` on every platform, `wifi-beacons`/`wifi-clients` on Linux) and Bluetooth (`ble-scan`, `bt-inquiry`).
 - **v0.6.0**: SCTP, `idle`, `--intrusive` modules (SIP extension enumeration, HTTP paths, AXFR…), more application protocols.
@@ -394,7 +412,7 @@ Unprivileged techniques come first, because they work everywhere (Termux without
 
 - **Raw sockets and packet capture** (main risk): the 0.0.19 stdlib has stream and datagram sockets only. Is there a way to reach `AF_PACKET`/BPF on Linux and macOS, raw IP sockets, and something like Npcap on Windows? If not, v0.4.0 depends on Blood adding it. Unprivileged techniques do not depend on it.
 - **System APIs for wireless**: Linux works over sockets (netlink, HCI), but macOS (CoreWLAN, CoreBluetooth) and Windows (WlanAPI, WinRT) need system libraries. With "0 C files" and zero `unsafe`, does Blood have a safe way to call them?
-- Unprivileged ICMP sockets and `IP_RECVERR` for UDP scanning without root.
+- Unprivileged ICMP sockets, and `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket. The library has no `getsockname` for addresses either: bmap finds `{lhost}` by trying to bind.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
 - Intel macOS and Windows builds, blocked on the compiler (section 11).

@@ -1,0 +1,84 @@
+{
+  "v": 1,
+  "name": "udp-retries",
+  "description": "A datagram that gets no answer is sent again.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47135",
+    "--payload",
+    "text:hi",
+    "--retries",
+    "2",
+    "--discover",
+    "none",
+    "--timeout",
+    "300ms"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47135,
+      "only_hex": "6869",
+      "reply": "yes",
+      "ignore_first": 2
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47135",
+          "--payload",
+          "text:hi",
+          "--retries",
+          "2",
+          "--discover",
+          "none",
+          "--timeout",
+          "300ms"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47135,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 2
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

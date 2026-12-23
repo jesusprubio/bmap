@@ -886,6 +886,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "open_filtered": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "UDP ports that did not answer (state open|filtered). Only when UDP ports were scanned."
+        },
         "hosts_up": {
           "type": "integer",
           "minimum": 0

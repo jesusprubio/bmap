@@ -40,7 +40,7 @@ pub fn human_line(e: Event) -> str {
     let out = ""
     if kind == "port" {
         out = "${pad(e.plain("host"), 24)} ${pad("${e.plain("port")}/${e.plain("proto")}", 10)} ${pad(e.plain("state"), 9)} ${e.plain("reason")}"
-        for k in ["technique", "rtt_ms", "service"] { let v = e.plain(k); if v.len() > 0 { out.push(" $k=$v") } }
+        for k in ["technique", "rtt_ms", "payload", "service"] { let v = e.plain(k); if v.len() > 0 { out.push(" $k=$v") } }
     } else if kind == "error" {
         out = "error ${e.plain("code")}: ${e.plain("message")}"
         for k in ["host", "port", "technique"] { let v = e.plain(k); if v.len() > 0 { out.push(" $k=$v") } }

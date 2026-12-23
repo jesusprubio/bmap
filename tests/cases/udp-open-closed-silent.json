@@ -1,0 +1,120 @@
+{
+  "v": 1,
+  "name": "udp-open-closed-silent",
+  "description": "UDP ports are open when they answer, closed when the host says so, and open|filtered when nothing comes back.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47130-47132",
+    "--payload",
+    "hex:00ff",
+    "--retries",
+    "0",
+    "--discover",
+    "none",
+    "--only",
+    "all",
+    "--timeout",
+    "500ms"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47130,
+      "only_hex": "00ff",
+      "reply": "ok"
+    },
+    {
+      "proto": "udp",
+      "port": 47132
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 3,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47130-47132",
+          "--payload",
+          "hex:00ff",
+          "--retries",
+          "0",
+          "--discover",
+          "none",
+          "--only",
+          "all",
+          "--timeout",
+          "500ms"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47130,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 2
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47131,
+        "proto": "udp",
+        "state": "closed",
+        "technique": "udp",
+        "reason": "icmp-port-unreachable",
+        "payload": {
+          "source": "custom",
+          "size": 2
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47132,
+        "proto": "udp",
+        "state": "open|filtered",
+        "technique": "udp",
+        "reason": "no-response",
+        "payload": {
+          "source": "custom",
+          "size": 2
+        }
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 1,
+        "filtered": 0,
+        "open_filtered": 1,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

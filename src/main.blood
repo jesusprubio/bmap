@@ -181,31 +181,37 @@ priv fn unresolved(host: str, why: str) -> Refusal {
 /// `scan` and `discover`.
 priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     let started = std.sys.Clock.now()
-    check_scan_techniques(o.techniques)?
     let ports = parse_ports(o.ports, o.exclude_ports)?
-    if ports.udp.len() > 0 { fail unsupported("udp", "technique udp is not available in this version", TECHNIQUES_HINT) }
-    if o.payloads.len() > 0 { fail unsupported("", "--payload is not available in this version", "It arrives with UDP scanning. Run `bmap payloads` to see the library.") }
+    check_scan_techniques(o.techniques, ports)?
+    if o.command == "discover" && o.payloads.len() > 0 { fail usage("--payload is for scan, not for discover", DESCRIBE_HINT) }
+    let choices: Vec<Choice> = Vec.new()
+    for p in o.payloads { choices.push(parse_choice(p)?) }
+    check_sizes(choices, o.ports, 1, 1)?
+    let payloads = choose_payloads(choices, ports.udp)?
     if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
     let discovery = discovery_ports(o.discover)?
     if o.command == "discover" && discovery.len() == 0 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
     if o.rdns && o.resolvers.len() == 0 { fail usage("--rdns needs --resolver", "Name the DNS server to ask, for example --rdns --resolver 192.168.1.1") }
     if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
     let p = prepare(o)?
+    let (host_size, local_size) = p.hosts.widest()
+    check_sizes(choices, o.ports, host_size, local_size)?
     let interrupted = "cannot watch for signals"
     let w = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch { std.sys.IoError { .. } => { fail Refusal { code: "E_INTERNAL", message: interrupted, hint: "Report it as a bug." } } }
 
     let e = Event.new("start")
     e.put_u64("targets", p.hosts.total)
-    e.put_u64("ports", if o.command == "discover" { 0 } else { ports.tcp.len() })
+    e.put_u64("ports", if o.command == "discover" { 0 } else { ports.tcp.len() + ports.udp.len() })
     e.put_str("ts", std.time.format_rfc3339(std.sys.Clock.wall()))
     let used: Vec<str> = Vec.new()
     if discovery.len() > 0 { used.push(o.discover.clone()) }
-    if o.command != "discover" { used.push("connect") }
+    if o.command != "discover" && ports.tcp.len() > 0 { used.push("connect") }
+    if o.command != "discover" && ports.udp.len() > 0 { used.push("udp") }
     e.put_raw("techniques", json_str_list(used))
     e.put_raw("args", json_str_list(o.args))
     let _ = r.emit(e)
     for u in p.unresolved { let _ = r.emit(u.event()) }
-    let code = run_scan(o, p.hosts, ports, discovery, p.unresolved.len(), r, w, started)
+    let code = run_scan(o, p.hosts, ports, payloads, discovery, p.unresolved.len(), r, w, started)
     // The process ends here, so a watcher that does not close changes nothing.
     let _ = try std.sys.Signals.close(move w)
     code

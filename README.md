@@ -4,11 +4,11 @@
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.1.0, the first release.** What works today: TCP connect scans, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). UDP, application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.0.** What works today: TCP connect scans, UDP scans with payloads, host discovery, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery, raw packets, Wi-Fi and Bluetooth are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
 
 ## Try it
 
-`sh install.sh` installs the latest release: it checks the checksum and needs no root. In Termux it has not been tried on a device yet. The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
+`sh install.sh` installs the latest release: it checks the checksum and needs no root. For Android, see [Try it in Termux](#try-it-in-termux). The binaries are also in the [releases](https://github.com/jesusprubio/bmap/releases), and every pull request and every push to `main` builds them too: open the run in the Actions tab and download the artifact for your platform. To build from source, install [Blood](https://github.com/anomalyco/blood) 0.0.19 and run `blood build --release -o bmap`.
 
 ```console
 $ bmap scan 192.0.2.10 --ports 22,80 --only all
@@ -25,9 +25,33 @@ $ bmap scan 10.0.0.0/24 -p all --budget 5m  # stops cleanly after five minutes
 $ bmap scan - < hosts.txt > results.ndjson  # targets from a file, results to a file
 $ bmap scan 10.0.0.0/24 --profile polite    # slow and gentle; also --profile fast
 $ bmap discover 10.0.0.0/24 --rdns --resolver 10.0.0.1  # with DNS names
+$ bmap scan 10.0.0.5 -p T:22,U:53,161       # TCP and UDP, with a payload for each known port
+$ bmap scan 10.0.0.5 -p U:9999 --payload hex:deadbeef  # or choose what to send
 $ bmap scan 10.0.0.5 --human                # text for people
 $ bmap describe                             # the whole CLI as JSON
 ```
+
+### Try it in Termux
+
+It needs a 64-bit ARM phone and [Termux](https://termux.dev), without root. While this repository is private, the download needs the GitHub CLI, signed in with an account that can see it:
+
+```sh
+pkg install gh
+gh auth login
+gh release download --repo jesusprubio/bmap --pattern install.sh --clobber
+sh install.sh
+```
+
+Then check it. The first two need no network; for the others, join a Wi-Fi network of yours and write its addresses:
+
+```sh
+bmap version
+bmap scan 127.0.0.1 -p T:1,U:1 --discover none --only all  # both ports closed
+bmap discover 192.168.1.0/24                               # the devices that are up
+bmap scan 192.168.1.1 -p T:53,80,443,U:53 --only all       # the router
+```
+
+`bmap version` says `"platform":"linux"`, because Android is Linux underneath. The Android binary is built in CI, but nobody has confirmed it on a device yet: if a step fails, open an issue with its output, the phone model and the Android version. To remove it, delete `$PREFIX/bin/bmap`.
 
 ## Why "for agents"?
 
@@ -45,7 +69,7 @@ bmap turns this around:
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
 | Coverage | One tool per layer or medium (port scanners, ARP scanners, SIP scanners, Wi-Fi and Bluetooth tools) | Planned: one tool and one output format for all of them: ARP, ICMP, TCP (connect, SYN, FIN/NULL/Xmas, ACK…), UDP, SCTP, application protocols, Wi-Fi networks and clients, Bluetooth Classic and BLE |
-| UDP probes | Fixed probe lists | Planned: the agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
+| UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
 
@@ -55,11 +79,11 @@ bmap turns this around:
 |---|---|
 | Linux x86_64 and arm64 | Static binary, no dependencies. Every test case runs in CI |
 | macOS arm64 | Built and tested in CI |
-| Android / Termux arm64 | Built in CI, not tested on a device yet |
+| Android / Termux arm64 | Built in CI, not tested on a device yet. [How to try it](#try-it-in-termux) |
 | macOS x86_64 | Not available: compiler 0.0.19 fails to generate code for it |
 | Windows | Not available: there is no Blood compiler binary for Windows yet |
 
-Nothing in v0.1.0 needs root. `bmap techniques` lists what each version can do.
+Nothing in v0.2.0 needs root. `bmap techniques` lists what each version can do.
 
 ## Built by agents
 

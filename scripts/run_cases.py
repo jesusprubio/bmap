@@ -74,6 +74,37 @@ class Listener:
         self.sock.close()
 
 
+class UdpListener:
+    """A UDP service. It answers `reply`, if there is one, to the datagrams that it expects."""
+
+    def __init__(self, spec):
+        self.spec, self.left_to_ignore = spec, spec.get("ignore_first", 0)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((spec.get("host", "127.0.0.1"), spec["port"]))
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def expected(self, data):
+        if "only_hex" in self.spec and data != bytes.fromhex(self.spec["only_hex"]):
+            return False
+        return data.startswith(self.spec.get("only_prefix", "").encode())
+
+    def serve(self):
+        while True:
+            try:
+                data, peer = self.sock.recvfrom(65535)
+                if not self.expected(data) or "reply" not in self.spec:
+                    continue
+                if self.left_to_ignore:
+                    self.left_to_ignore -= 1
+                    continue
+                self.sock.sendto(self.spec["reply"].encode(), peer)
+            except OSError:
+                return
+
+    def close(self):
+        self.sock.close()
+
+
 def masked(event, ignore):
     return json.dumps({k: ("*" if k in ignore else v) for k, v in event.items()}, sort_keys=True)
 
@@ -126,7 +157,7 @@ def run(binary, case):
     listeners = []
     try:
         for spec in case.get("listen", []):
-            listeners.append(Listener(spec))
+            listeners.append(UdpListener(spec) if spec.get("proto") == "udp" else Listener(spec))
         env = {k: v for k, v in os.environ.items() if k != "BMAP_SCOPE"} | case.get("env", {})
         done = subprocess.run([binary, *case["args"]], input=case.get("stdin", "").encode(), env=env, capture_output=True, timeout=60)
         problems = judge(case, done.returncode, done.stdout.decode())

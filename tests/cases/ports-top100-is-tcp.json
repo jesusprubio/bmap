@@ -1,12 +1,12 @@
 {
   "v": 1,
-  "name": "technique-not-available-udp",
-  "description": "UDP ports are refused until UDP scanning exists.",
+  "name": "ports-top100-is-tcp",
+  "description": "top100 is a list of TCP ports, so it is refused for UDP.",
   "args": [
     "scan",
     "192.0.2.10",
     "-p",
-    "U:53"
+    "U:top100"
   ],
   "requires": [
     "no-network"
@@ -18,9 +18,8 @@
         "v": 1,
         "type": "error",
         "code": "E_UNSUPPORTED",
-        "message": "technique udp is not available in this version",
-        "hint": "Run `bmap techniques` to see what this version supports.",
-        "technique": "udp"
+        "message": "top100 is a list of TCP ports; there is none for UDP in this version",
+        "hint": "Name the UDP ports, for example -p U:53,123,161. `bmap payloads` lists the ports with a payload."
       },
       {
         "v": 1,

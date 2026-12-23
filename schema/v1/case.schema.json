@@ -16,7 +16,7 @@
     "stdin": { "type": "string", "description": "Text fed to stdin." },
     "listen": {
       "type": "array",
-      "description": "TCP services the runner starts for this case.",
+      "description": "TCP and UDP services the runner starts for this case.",
       "items": {
         "type": "object",
         "required": ["port"],
@@ -24,8 +24,16 @@
         "properties": {
           "host": { "type": "string", "default": "127.0.0.1" },
           "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-          "banner": { "type": "string", "description": "What the service sends when a client connects." }
-        }
+          "proto": { "enum": ["tcp", "udp"], "default": "tcp" },
+          "banner": { "type": "string", "description": "TCP: what the service sends when a client connects." },
+          "reply": { "type": "string", "description": "UDP: what the service answers; it may be empty. Without it, the service never answers." },
+          "only_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$", "description": "UDP: answer only a datagram with exactly these bytes." },
+          "only_prefix": { "type": "string", "description": "UDP: answer only a datagram that starts with this text." },
+          "ignore_first": { "type": "integer", "minimum": 1, "description": "UDP: how many expected datagrams to leave without an answer." }
+        },
+        "if": { "properties": { "proto": { "const": "udp" } }, "required": ["proto"] },
+        "then": { "properties": { "banner": false } },
+        "else": { "properties": { "reply": false, "only_hex": false, "only_prefix": false, "ignore_first": false } }
       }
     },
     "requires": {

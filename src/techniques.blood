@@ -18,12 +18,26 @@ pub fn discovery_techniques() -> Vec<str> {
     ]
 }
 
-/// Accepts only techniques this version implements. It never falls back to another one.
-pub fn check_scan_techniques(names: [str]) fails { Refusal } {
+priv fn names_technique(names: [str], wanted: str) -> bool {
+    for n in names { if n == wanted { return true } }
+    false
+}
+
+/// Accepts only techniques this version implements. It never falls back to another one, so the
+/// techniques named must be the ones that the ports need: connect for TCP and udp for UDP.
+pub fn check_scan_techniques(names: [str], ports: PortSet) fails { Refusal } {
     for t in names {
         if !scan_techniques().contains(t) { fail usage("unknown technique $t", TECHNIQUES_HINT) }
-        if t != "connect" { fail unsupported(t, "technique $t is not available in this version", TECHNIQUES_HINT) }
+        if t != "connect" && t != "udp" { fail unsupported(t, "technique $t is not available in this version", TECHNIQUES_HINT) }
     }
+    if names.len() == 0 { return () }
+    let tcp = names_technique(names, "connect")
+    let udp = names_technique(names, "udp")
+    let example = "Example: -t connect,udp -p T:22,U:53. Without --technique, the ports decide."
+    if udp && ports.udp.len() == 0 { fail usage("technique udp needs UDP ports in --ports", example) }
+    if tcp && ports.tcp.len() == 0 { fail usage("technique connect needs TCP ports in --ports", example) }
+    if !udp && ports.udp.len() > 0 { fail usage("UDP ports need technique udp", example) }
+    if !tcp && ports.tcp.len() > 0 { fail usage("TCP ports need technique connect", example) }
 }
 
 /// The ports `--discover` connects to; empty when discovery is off (`none`).

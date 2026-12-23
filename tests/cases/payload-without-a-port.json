@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "name": "payload-without-a-port",
+  "description": "A payload that no scanned port would get is refused, not ignored.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "-p",
+    "U:53",
+    "--payload",
+    "U:9999=hex:00"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_USAGE",
+        "message": "no UDP port of this scan would get --payload U:9999=hex:00",
+        "hint": "Name its ports in --ports with U:, for example -p U:9999."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}

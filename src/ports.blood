@@ -18,10 +18,11 @@ priv fn port_number(text: str, whole: str) -> u64 fails { Refusal } {
 }
 
 /// Marks in `seen` every port that one comma-separated item names.
-priv fn mark(mut seen: Vec<bool>, item: str) fails { Refusal } {
+priv fn mark(mut seen: Vec<bool>, item: str, udp: bool) fails { Refusal } {
     if item == "all" {
         for i in 1..65536 { seen[i] = true }
     } else if item == "top100" {
+        if udp { fail unsupported("", "top100 is a list of TCP ports; there is none for UDP in this version", "Name the UDP ports, for example -p U:53,123,161. `bmap payloads` lists the ports with a payload.") }
         for p in top_tcp() { seen[p.to_u64()] = true }
     } else if item == "top1000" {
         fail unsupported("", "top1000 is not available in this version", "Use top100, 1-1024 or all.")
@@ -60,8 +61,8 @@ priv fn mark_all(mut tcp: Vec<bool>, mut udp: Vec<bool>, spec: str) fails { Refu
             item = item[2..item.len()].clone()
         }
         if item.len() == 0 { fail bad_ports("list $spec: empty item") }
-        if proto == "T" { mark(mut tcp, item)? }
-        else if proto == "U" { mark(mut udp, item)? }
+        if proto == "T" { mark(mut tcp, item, false)? }
+        else if proto == "U" { mark(mut udp, item, true)? }
         else { fail unsupported("sctp-init", "technique sctp-init is not available in this version", TECHNIQUES_HINT) }
     }
 }

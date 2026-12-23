@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "name": "payload-can-reach-the-limit",
+  "description": "The limit counts what placeholders can expand to, before any packet leaves.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "-p",
+    "U:9999",
+    "--payload",
+    "text:{rand_hex:1396}{port}"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_USAGE",
+        "message": "payload for U:9999 can reach 1401 bytes, the limit is 1400",
+        "hint": "Send at most 1400 bytes so the payload fits in one datagram."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}

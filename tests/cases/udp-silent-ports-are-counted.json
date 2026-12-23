@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "name": "udp-silent-ports-are-counted",
+  "description": "By default only open ports are printed; the ones that did not answer are counted in open_filtered.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47133,47134",
+    "--discover",
+    "none",
+    "--timeout",
+    "200ms"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47133,
+      "only_hex": "",
+      "reply": ""
+    },
+    {
+      "proto": "udp",
+      "port": 47134
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 2,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47133,47134",
+          "--discover",
+          "none",
+          "--timeout",
+          "200ms"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47133,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "empty",
+          "size": 0
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 1,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

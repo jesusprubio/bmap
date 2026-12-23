@@ -1,0 +1,76 @@
+{
+  "v": 1,
+  "name": "payload-builtin-on-another-port",
+  "description": "A built-in payload can go to any port, and its placeholders say the target and the local address.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47136",
+    "--payload",
+    "U:47136=builtin:sip-options",
+    "--discover",
+    "none"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47136,
+      "only_prefix": "OPTIONS sip:127.0.0.1:47136 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:",
+      "reply": "SIP/2.0 200 OK\r\n\r\n"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47136",
+          "--payload",
+          "U:47136=builtin:sip-options",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47136,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "builtin",
+          "name": "sip-options",
+          "size": 349
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

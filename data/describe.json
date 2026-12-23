@@ -5,7 +5,7 @@
     {
       "name": "scan",
       "args": "<target>...",
-      "description": "Finds hosts that are up, scans their ports and reads service banners.",
+      "description": "Finds hosts that are up, scans their TCP and UDP ports and reads TCP service banners. Hosts are found over TCP: use --discover none for hosts that may only answer over UDP.",
       "example": "bmap scan 192.168.1.0/24 -p 22,80,443",
       "available": true
     },
@@ -52,7 +52,7 @@
       "args": "<host:port>",
       "description": "Detailed fingerprint of one port.",
       "available": false,
-      "since": "0.2.0"
+      "since": "0.3.0"
     },
     {
       "name": "wifi",
@@ -76,7 +76,7 @@
       "short": "-p",
       "value": "ports",
       "default": "top100",
-      "description": "Ports: 22,80,443, 1-1024, top100 or all. T: and U: prefixes select the protocol.",
+      "description": "TCP ports: 22,80,443, 1-1024, top100 or all. T: and U: select TCP or UDP for the items after them: T:22,80,U:53,161. top100 is only for TCP.",
       "available": true
     },
     {
@@ -96,9 +96,8 @@
       "name": "--technique",
       "short": "-t",
       "value": "names",
-      "default": "connect",
       "repeatable": true,
-      "description": "Port scan techniques, comma-separated. This version has connect.",
+      "description": "Port scan techniques, comma-separated: connect for TCP ports, udp for UDP ports. By default, the ones that --ports needs.",
       "available": true
     },
     {
@@ -125,7 +124,7 @@
       "name": "--timeout",
       "value": "duration",
       "default": "1500ms",
-      "description": "How long to wait for each connection. A bare number is milliseconds.",
+      "description": "How long to wait for each connection or UDP answer. A bare number is milliseconds.",
       "available": true
     },
     {
@@ -181,7 +180,7 @@
         "open",
         "all"
       ],
-      "description": "Which results to print: open, or all to add closed and filtered ports and hosts that are down.",
+      "description": "Which results to print: open, or all to add closed, filtered and open|filtered ports, and hosts that are down.",
       "available": true
     },
     {
@@ -238,9 +237,8 @@
       "name": "--payload",
       "value": "[ports=]payload",
       "repeatable": true,
-      "description": "What to send: hex:, b64:, text:, builtin:<name> or empty. At most 1400 bytes.",
-      "available": false,
-      "since": "0.2.0"
+      "description": "What to send to UDP ports: hex:, b64:, text:, builtin:<name> or empty, at most 1400 bytes. Put ports first to choose which: U:9999=hex:deadbeef. text: takes \\r \\n \\t \\\\ \\xNN and {host} {port} {lhost} {lport} {rand_hex:N}. Default: the built-in payload for the port, or an empty datagram.",
+      "available": true
     },
     {
       "name": "--human",
@@ -295,9 +293,9 @@
       "name": "udp",
       "kind": "port-scan",
       "privileged": false,
-      "available": false,
+      "available": true,
       "since": "0.2.0",
-      "description": "UDP datagram with a protocol payload."
+      "description": "UDP datagram with a payload. An answer is open, ICMP port unreachable is closed, and silence is open|filtered."
     },
     {
       "name": "syn",

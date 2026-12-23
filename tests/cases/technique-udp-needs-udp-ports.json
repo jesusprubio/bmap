@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "name": "technique-udp-needs-udp-ports",
+  "description": "Technique udp without UDP ports is refused, not replaced by connect.",
+  "args": [
+    "scan",
+    "192.0.2.10",
+    "-t",
+    "udp",
+    "-p",
+    "53"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_USAGE",
+        "message": "technique udp needs UDP ports in --ports",
+        "hint": "Example: -t connect,udp -p T:22,U:53. Without --technique, the ports decide."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}

@@ -1,0 +1,281 @@
+namespace bmap
+
+/// A piece of a payload: fixed bytes, or something only known when the probe leaves.
+pub enum Part {
+    Raw { bytes: Vec<u8> },
+    Host,
+    Port,
+    LocalHost,
+    LocalPort,
+    Random { digits: u64 },
+}
+
+/// What to send to a port, and where it came from (docs/DESIGN.md section 6.5).
+pub struct Payload {
+    /// `custom`, `builtin` or `empty`, as the `port` event says it.
+    source: str,
+    /// Name in the built-in library, or empty.
+    name: str,
+    parts: Vec<Part>,
+}
+
+/// One `--payload` value.
+pub struct Choice {
+    /// As typed, for messages.
+    text: str,
+    /// The port specification, or empty when it is for every UDP port.
+    ports: str,
+    payload: Payload,
+}
+
+/// The payload of each UDP port of a scan: port number `i` gets `list[pick[i]]`.
+pub struct Payloads { list: Vec<Payload>, pick: Vec<u64> }
+
+pub const MAX_PAYLOAD: u64 = 1400
+
+priv const PLACEHOLDERS: str = "Placeholders: {host}, {port}, {lhost}, {lport} and {rand_hex:N}. Write \\x7b for a literal {."
+priv const TCP_PAYLOADS: str = "Use U: for UDP ports, for example --payload U:9999=hex:deadbeef."
+
+priv fn plain(source: str, bytes: Vec<u8>) -> Payload {
+    Payload { source: source.clone(), name: "", parts: [Part.Raw { bytes: bytes.clone() }] }
+}
+
+pub fn empty_payload() -> Payload { Payload { source: "empty", name: "", parts: Vec.new() } }
+
+/// The value of one hex digit, or 16 when it is not one.
+priv fn hex_value(b: u8) -> u8 {
+    if b >= '0' && b <= '9' { b - '0' }
+    else if b >= 'a' && b <= 'f' { b - 'a' + 10 }
+    else if b >= 'A' && b <= 'F' { b - 'A' + 10 }
+    else { 16 }
+}
+
+priv fn from_hex(text: [u8]) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 { return .None }
+    let out: Vec<u8> = Vec.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let hi = hex_value(text[i])
+        let lo = hex_value(text[i + 1])
+        if hi > 15 || lo > 15 { return .None }
+        out.push(hi * 16 + lo)
+        i += 2
+    }
+    .Some(out)
+}
+
+/// The placeholder written between braces, or nothing when bmap does not know it.
+priv fn placeholder(name: str) -> Option<Part> {
+    if name == "host" { return .Some(Part.Host) }
+    if name == "port" { return .Some(Part.Port) }
+    if name == "lhost" { return .Some(Part.LocalHost) }
+    if name == "lport" { return .Some(Part.LocalPort) }
+    if !name.starts_with("rand_hex:") { return .None }
+    let digits = std.num.parse_u64(name[9..name.len()]) ?? 0
+    if digits < 1 || digits > MAX_PAYLOAD { .None } else { .Some(Part.Random { digits }) }
+}
+
+/// Where the braces that open at `at` close, if what they hold is written like a placeholder:
+/// lowercase letters and `_`, then maybe `:` and digits. JSON such as `{"a":1}` is not.
+priv fn placeholder_end(text: [u8], at: u64) -> Option<u64> {
+    let i = at + 1
+    while i < text.len() && ((text[i] >= 'a' && text[i] <= 'z') || text[i] == '_') { i += 1 }
+    if i == at + 1 { return .None }
+    if i < text.len() && text[i] == ':' {
+        i += 1
+        while i < text.len() && text[i] >= '0' && text[i] <= '9' { i += 1 }
+    }
+    if i < text.len() && text[i] == '}' { .Some(i) } else { .None }
+}
+
+/// Reads a text payload: placeholders, and the escapes `\r \n \t \\ \xNN` when `escapes`.
+pub fn parse_text(text: [u8], escapes: bool) -> Vec<Part> fails { Refusal } {
+    let parts: Vec<Part> = Vec.new()
+    let run: Vec<u8> = Vec.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text[i]
+        if b == '{' {
+            if placeholder_end(text, i) is .Some(end) {
+                let name = printable(text[i + 1..end])
+                let .Some(part) = placeholder(name) else { fail usage("unknown placeholder {$name} in payload", PLACEHOLDERS) }
+                if run.len() > 0 { parts.push(Part.Raw { bytes: std.mem.take(mut run) }) }
+                parts.push(part)
+                i = end + 1
+                continue
+            }
+        }
+        if b != '\\' || !escapes {
+            run.push(b)
+            i += 1
+            continue
+        }
+        let bad = usage("invalid escape in payload text", "Use \\r, \\n, \\t, \\\\ or \\xNN.")
+        if i + 1 >= text.len() { fail bad }
+        let e = text[i + 1]
+        i += 2
+        if e == 'r' { run.push('\r') }
+        else if e == 'n' { run.push('\n') }
+        else if e == 't' { run.push('\t') }
+        else if e == '\\' { run.push('\\') }
+        else if e == 'x' && i + 2 <= text.len() {
+            let .Some(one) = from_hex(text[i..i + 2]) else { fail bad }
+            run.push(one[0])
+            i += 2
+        }
+        else { fail bad }
+    }
+    if run.len() > 0 { parts.push(Part.Raw { bytes: run }) }
+    parts
+}
+
+/// The library entry called `name`. The gate checks that every entry is valid.
+pub fn builtin_payload(name: str) -> Payload fails { Refusal } {
+    let .Some(entry) = payload_data(name) else { fail usage("unknown built-in payload $name", "Run `bmap payloads` to list them.") }
+    let (proto, encoding, data) = entry
+    if proto != "udp" { fail unsupported("", "payload $name is for TCP ports, which is not available in this version", TCP_PAYLOADS) }
+    let raw = std.bytes.of_str(data)
+    if encoding != "hex" { return Payload { source: "builtin", name: name.clone(), parts: parse_text(raw, false)? } }
+    Payload { source: "builtin", name: name.clone(), parts: [Part.Raw { bytes: from_hex(raw) ?? Vec.new() }] }
+}
+
+priv fn parse_body(body: str) -> Payload fails { Refusal } {
+    if body == "empty" { return empty_payload() }
+    if body.starts_with("builtin:") { return builtin_payload(body[8..body.len()].clone())? }
+    if body.starts_with("text:") {
+        return Payload { source: "custom", name: "", parts: parse_text(std.bytes.of_str(body[5..body.len()]), true)? }
+    }
+    if body.starts_with("hex:") {
+        let .Some(raw) = from_hex(std.bytes.of_str(body[4..body.len()])) else {
+            fail usage("payload hex must have an even number of hex digits", "Example: --payload hex:deadbeef")
+        }
+        return plain("custom", raw)
+    }
+    if body.starts_with("b64:") {
+        let bad = usage("payload b64 is not valid base64", "Example: --payload b64:3q2+7w==")
+        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(body[4..body.len()]), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => { fail bad } }
+        return plain("custom", raw)
+    }
+    fail usage("unknown payload $body", "Use hex:, b64:, text:, builtin:<name> or empty.")
+}
+
+/// Parses `[<port-spec>=]<payload>`.
+pub fn parse_choice(text: str) -> Choice fails { Refusal } {
+    let eq = try { text.find("=")? } catch { NotFound { .. } => text.len() }
+    let ports: view str = ""
+    let body: view str = text[..]
+    // A payload may contain `=` itself, so only a prefix that is not a payload is a port spec.
+    if eq < text.len() && !text.starts_with("text:") && !text.starts_with("hex:") && !text.starts_with("b64:") {
+        ports = text[0..eq]
+        body = text[eq + 1..text.len()]
+        if ports.len() == 0 { fail usage("payload $text has no ports before the =", "Example: --payload U:9999=hex:deadbeef") }
+    }
+    Choice { text: text.clone(), ports: ports.to_owned(), payload: parse_body(body)? }
+}
+
+/// The size on the wire when `{host}` and `{lhost}` take `host` and `local` bytes and the port
+/// numbers five digits, and whether that is exact.
+priv fn Payload.reach(p: Payload, host: u64, local: u64) -> (u64, bool) {
+    let size: u64 = 0
+    let exact = true
+    for part in p.parts {
+        match part {
+            Part.Raw { bytes } => { size += bytes.len() },
+            Part.Random { digits } => { size += digits },
+            Part.Host => { size += host; exact = false },
+            Part.LocalHost => { size += local; exact = false },
+            Part.Port => { size += 5; exact = false },
+            Part.LocalPort => { size += 5; exact = false },
+        }
+    }
+    (size, exact)
+}
+
+/// Refuses payloads that could be larger than one datagram allows, before any packet leaves.
+pub fn check_sizes(choices: [Choice], ports: str, host: u64, local: u64) fails { Refusal } {
+    for c in choices {
+        let (size, exact) = c.payload.reach(host, local)
+        if size > MAX_PAYLOAD {
+            let label = if c.ports.len() > 0 { c.ports.clone() } else { ports.clone() }
+            let verb = if exact { "is" } else { "can reach" }
+            fail usage("payload for $label $verb $size bytes, the limit is $MAX_PAYLOAD", "Send at most $MAX_PAYLOAD bytes so the payload fits in one datagram.")
+        }
+    }
+}
+
+/// Chooses the payload of every UDP port: the last `--payload` that names it, else the last
+/// one without ports, else the built-in one for that port, else an empty datagram. A
+/// `--payload` that no port would get is refused, never ignored.
+pub fn choose_payloads(choices: [Choice], udp: [u16]) -> Payloads fails { Refusal } {
+    let out = Payloads { list: [empty_payload()], pick: Vec.new() }
+    let used: Vec<bool> = Vec.new()
+    let wants: Vec<Vec<u16>> = Vec.new()
+    for c in choices {
+        out.list.push(c.payload.clone())
+        used.push(false)
+        if c.ports.len() == 0 { wants.push(udp.to_vec()); continue }
+        let set = parse_ports(c.ports, "")?
+        if set.tcp.len() > 0 { fail unsupported("", "payloads for TCP ports are not available in this version", TCP_PAYLOADS) }
+        wants.push(set.udp)
+    }
+    // Later rules overwrite earlier ones, by port number.
+    let by_port: Vec<u64> = Vec.new()
+    for _i in 0..65536 { by_port.push(0) }
+    for named in [false, true] {
+        for i in 0..choices.len() {
+            if (choices[i].ports.len() > 0) != named { continue }
+            for p in wants[i] { by_port[p.to_u64()] = i + 1 }
+        }
+    }
+    for p in udp {
+        let k = by_port[p.to_u64()]
+        if k > 0 { used[k - 1] = true }
+        else if udp_payload_name(p) is .Some(name) {
+            out.list.push(builtin_payload(name)?)
+            k = out.list.len() - 1
+        }
+        out.pick.push(k)
+    }
+    for i in 0..choices.len() {
+        if !used[i] { fail usage("no UDP port of this scan would get --payload ${choices[i].text}", "Name its ports in --ports with U:, for example -p U:9999.") }
+    }
+    out
+}
+
+/// An address as URLs and SIP write it: IPv6 goes in brackets (RFC 3986 section 3.2.2).
+priv fn in_url(host: str) -> str { if host.contains(":") { "[$host]" } else { host.clone() } }
+
+/// True when the payload says the local address, which is slow to find out.
+pub fn Payload.names_local_host(p: Payload) -> bool {
+    for part in p.parts { if part is .LocalHost { return true } }
+    false
+}
+
+/// The bytes to send. `seed` chooses the random digits.
+pub fn Payload.render(p: Payload, host: str, port: u16, local: str, local_port: u16, seed: u64) -> std.bytes.Bytes {
+    let hex = std.bytes.of_str("0123456789abcdef")
+    let out = std.bytes.Bytes.new()
+    let state = seed
+    for part in p.parts {
+        match part {
+            Part.Raw { bytes } => out.push_bytes(bytes),
+            Part.Host => out.push_str(in_url(host)),
+            Part.Port => out.push_u64(port.to_u64()),
+            Part.LocalHost => out.push_str(in_url(local)),
+            Part.LocalPort => out.push_u64(local_port.to_u64()),
+            Part.Random { digits } => {
+                for _i in 0..digits {
+                    state = scramble(state)
+                    out.push_byte(hex[state % 16])
+                }
+            },
+        }
+    }
+    out
+}
+
+/// The `payload` field of a `port` event.
+pub fn Payload.json(p: Payload, size: u64) -> str {
+    let name = if p.name.len() > 0 { ",\"name\":${json_str(p.name)}" } else { "" }
+    "{\"source\":${json_str(p.source)}$name,\"size\":$size}"
+}

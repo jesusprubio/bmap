@@ -1,0 +1,76 @@
+{
+  "v": 1,
+  "name": "udp-builtin-by-port",
+  "description": "Without --payload, a port gets the built-in payload written for it.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:5683",
+    "--technique",
+    "udp",
+    "--discover",
+    "none"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 5683,
+      "only_hex": "40016d61bb2e77656c6c2d6b6e6f776e04636f7265",
+      "reply": "ok"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:5683",
+          "--technique",
+          "udp",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 5683,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "builtin",
+          "name": "coap-well-known-core",
+          "size": 21
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

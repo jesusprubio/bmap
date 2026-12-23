@@ -40,7 +40,6 @@ pub struct Options {
 pub const DESCRIBE_HINT: str = "Run `bmap describe` to list the flags of each command."
 /// `connect` blocks a thread, and Blood's pool holds about 254 of them.
 pub const MAX_CONCURRENCY: u64 = 240
-pub const MAX_PAYLOAD: u64 = 1400
 
 pub fn default_options(args: [str]) -> Options {
     Options {
@@ -184,8 +183,6 @@ pub fn parse(args: [str]) -> Options fails { Refusal } {
     }
     for (flag, value) in given { apply_flag(mut o, flag, value)? }
     if o.command.len() == 0 { o.command = "describe" }
-    // Checked last, because the message names the ports the payload is for.
-    for p in o.payloads { check_payload(p, o.ports)? }
     if (o.command == "scan" || o.command == "discover") && o.operands.len() == 0 {
         fail usage("${o.command} needs at least one target", "Example: bmap ${o.command} 192.168.1.0/24")
     }
@@ -239,52 +236,4 @@ priv fn apply_flag(mut o: Options, flag: str, value: str) fails { Refusal } {
         o.ip6 = value != "4"
     }
     else if flag == "--payload" { o.payloads.push(value.clone()) }
-}
-
-/// Checks a `--payload [<port-spec>=]<payload>` value: its encoding, the built-in name and the
-/// 1400-byte limit.
-pub fn check_payload(spec: str, scan_ports: str) fails { Refusal } {
-    let eq = try { spec.find("=")? } catch { NotFound { .. } => spec.len() }
-    let ports: view str = scan_ports[..]
-    let body: view str = spec[..]
-    // A `text:` payload may contain `=`, so only a prefix that looks like a port spec counts.
-    if eq < spec.len() && !spec.starts_with("text:") && !spec.starts_with("hex:") && !spec.starts_with("b64:") {
-        ports = spec[0..eq]
-        body = spec[eq + 1..spec.len()]
-    }
-    let size: u64 = 0
-    if body.starts_with("hex:") {
-        let hex: view str = body[4..body.len()]
-        if hex.len() % 2 != 0 || !is_hex(hex) {
-            fail usage("payload hex must have an even number of hex digits", "Example: --payload hex:deadbeef")
-        }
-        size = hex.len() / 2
-    } else if body.starts_with("b64:") {
-        let bad = usage("payload b64 is not valid base64", "Example: --payload b64:3q2+7w==")
-        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(body[4..body.len()]), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => { fail bad } }
-        size = raw.len()
-    } else if body.starts_with("text:") {
-        size = body.len() - 5
-    } else if body.starts_with("builtin:") {
-        let name = body[8..body.len()]
-        if !payload_names().contains(name.clone()) {
-            fail usage("unknown built-in payload $name", "Run `bmap payloads` to list them.")
-        }
-    } else if body == "empty" {
-        size = 0
-    } else {
-        fail usage("unknown payload $body", "Use hex:, b64:, text:, builtin:<name> or empty.")
-    }
-    if size > MAX_PAYLOAD {
-        fail usage("payload for $ports is $size bytes, the limit is 1400", "Send at most 1400 bytes so the payload fits in one datagram.")
-    }
-}
-
-priv fn is_hex(s: str) -> bool {
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
-        if !ok { return false }
-    }
-    true
 }

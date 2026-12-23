@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "name": "payload-text-placeholders",
+  "description": "Text payloads expand placeholders and escapes, and leave other braces alone.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47137",
+    "--payload",
+    "text:{host}:{port}\\r\\n\\x00\\x7b{\"id\":1}",
+    "--discover",
+    "none"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47137,
+      "only_hex": "3132372e302e302e313a34373133370d0a007b7b226964223a317d",
+      "reply": "ok"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47137",
+          "--payload",
+          "text:{host}:{port}\\r\\n\\x00\\x7b{\"id\":1}",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47137,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 27
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}
