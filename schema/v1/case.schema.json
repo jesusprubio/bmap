@@ -29,13 +29,15 @@
           "reply": { "type": "string", "description": "UDP: what the service answers; it may be empty. Without it, the service never answers." },
           "only_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$", "description": "UDP: answer only a datagram with exactly these bytes." },
           "only_prefix": { "type": "string", "description": "UDP: answer only a datagram that starts with this text." },
-          "ignore_first": { "type": "integer", "minimum": 1, "description": "UDP: how many expected datagrams to leave without an answer." }
+          "ignore_first": { "type": "integer", "minimum": 1, "description": "UDP: how many expected datagrams to leave without an answer." },
+          "receives": { "type": "integer", "minimum": 0, "description": "UDP: how many datagrams must arrive in all." }
         },
         "if": { "properties": { "proto": { "const": "udp" } }, "required": ["proto"] },
         "then": { "properties": { "banner": false } },
-        "else": { "properties": { "reply": false, "only_hex": false, "only_prefix": false, "ignore_first": false } }
+        "else": { "properties": { "reply": false, "only_hex": false, "only_prefix": false, "ignore_first": false, "receives": false } }
       }
     },
+    "sigterm_after_ms": { "type": "integer", "minimum": 1, "description": "Send SIGTERM to bmap this long after starting it." },
     "requires": {
       "type": "array",
       "items": { "enum": ["unprivileged", "privileged", "lab", "no-network", "linux", "macos", "windows", "termux"] },
@@ -55,6 +57,7 @@
         },
         "text": { "type": "string", "description": "The exact text bmap must print, for --human." },
         "json_file": { "type": "string", "description": "For commands that print one JSON document: a file of this repository whose top-level members must all be in it, unchanged." },
+        "within_ms": { "type": "integer", "minimum": 1, "description": "The most that the whole run may take. Leave a wide margin for slow machines." },
         "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
         "ignore": {
           "type": "array",

@@ -1,0 +1,94 @@
+{
+  "v": 1,
+  "name": "payload-exactly-at-the-limit",
+  "description": "The limit counts the digits of the ports that get the payload: here four, 1400 bytes in all.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:9999,47175",
+    "--payload",
+    "U:9999=text:{rand_hex:1396}{port}",
+    "--discover",
+    "none"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 9999,
+      "reply": "ok"
+    },
+    {
+      "proto": "udp",
+      "port": 47175,
+      "reply": "ok"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 2,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:9999,47175",
+          "--payload",
+          "U:9999=text:{rand_hex:1396}{port}",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 9999,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 1400
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47175,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "empty",
+          "size": 0
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 2,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

@@ -1,10 +1,11 @@
-"""DNS server of the test lab (RFC 1035). Knows two names and answers "no such
+"""DNS server of the test lab (RFC 1035). Knows three names and answers "no such
 host" to everything else."""
 import socket
 
-A, PTR = 1, 12
+A, PTR, AAAA = 1, 12, 28
 RECORDS = {
     ("two.lab", A): [socket.inet_aton("192.0.2.10"), socket.inet_aton("192.0.2.77")],
+    ("six.lab", AAAA): [socket.inet_pton(socket.AF_INET6, "2001:db8::6")],
     ("10.2.0.192.in-addr.arpa", PTR): [b"\x07printer\x03lab\x00"],
 }
 KNOWN = {name for name, _ in RECORDS}

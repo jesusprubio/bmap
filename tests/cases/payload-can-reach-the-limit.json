@@ -6,7 +6,7 @@
     "scan",
     "192.0.2.10",
     "-p",
-    "U:9999",
+    "U:9999,10000",
     "--payload",
     "text:{rand_hex:1396}{port}"
   ],
@@ -20,7 +20,7 @@
         "v": 1,
         "type": "error",
         "code": "E_USAGE",
-        "message": "payload for U:9999 can reach 1401 bytes, the limit is 1400",
+        "message": "payload for U:9999,10000 can reach 1401 bytes, the limit is 1400",
         "hint": "Send at most 1400 bytes so the payload fits in one datagram."
       },
       {

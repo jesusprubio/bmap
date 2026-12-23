@@ -50,7 +50,7 @@ priv struct Prepared { hosts: Hosts, unresolved: Vec<Refusal> }
 
 /// Checks every target against the safety rules and turns it into addresses. Nothing is sent
 /// to a target here; hostnames go to the resolver.
-priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+priv fn prepare(o: Options, c: Control) -> Prepared needs { std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
     let tokens: Vec<str> = Vec.new()
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
@@ -72,7 +72,10 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.
     for x in o.exclude {
         match parse_target(x)? {
             Target.V4 { span } => holes.push(span),
-            Target.V6 { ip } => not_v6.push(ip.clone()),
+            Target.V6 { ip, .. } => {
+                not_v6.push(ip.clone())
+                if mapped_v4(ip) is .Some(n) { holes.push(Span { lo: n, hi: n }) }
+            },
             Target.Name { .. } => { fail usage("--exclude takes IP addresses, CIDRs or ranges, got $x", DESCRIBE_HINT) },
         }
     }
@@ -96,15 +99,19 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.
                 all.push(span)
                 labels.push(token)
             },
-            Target.V6 { ip } => {
+            Target.V6 { text, ip } => {
                 for a in allow { a.check(token, .None)? }
-                named.push(("", ip.clone()))
+                named.push((if text == ip { "" } else { text.clone() }, ip.clone()))
             },
             Target.Name { host } => {
-                let looked = try addresses(o, host)
+                // Once the budget is gone no more names are looked up, but the targets left are
+                // still checked against the scope.
+                if c.expired() { continue }
+                let looked = try addresses(o, host, c)
                 let found: Vec<str> = match looked {
                     .Ok(list) => list,
-                    .Err(e) => { out.unresolved.push(e); Vec.new() },
+                    // A lookup that the budget cut short says nothing about the name.
+                    .Err(e) => { if !c.expired() { out.unresolved.push(e) }; Vec.new() },
                 }
                 for ip in found {
                     let span: Option<Span> = match parse_v4(ip) { .Some(n) => .Some(Span { lo: n, hi: n }), .None => .None }
@@ -119,7 +126,9 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.
     for s in subtract(merge(plain), holes) { out.hosts.add_span(s) }
     for (name, ip) in named {
         let skip = not_v6.contains(ip)
-        if parse_v4(ip) is .Some(n) { for h in holes { if n >= h.lo && n <= h.hi { skip = true } } }
+        let v4 = parse_v4(ip)
+        if v4 is .None { v4 = mapped_v4(ip) }
+        if v4 is .Some(n) { for h in holes { if n >= h.lo && n <= h.hi { skip = true } } }
         if !skip { out.hosts.add_one(name, ip) }
     }
     if out.hosts.total > MAX_HOSTS { fail bad_target("the targets add up to ${out.hosts.total} hosts, the limit is $MAX_HOSTS") }
@@ -127,7 +136,7 @@ priv fn prepare(o: Options) -> Prepared needs { std.sys.Net, std.sys.Clock, std.
 }
 
 /// The addresses to scan for `host`: IPv4 first, and only one without `--all-ips`.
-priv fn addresses(o: Options, host: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock, std.sys.Dns } fails { Refusal } {
+priv fn addresses(o: Options, host: str, c: Control) -> Vec<str> needs { std.sys.Net, std.sys.Clock, std.sys.Dns } fails { Refusal } {
     let v4: Vec<str> = Vec.new()
     let v6: Vec<str> = Vec.new()
     if o.resolvers.len() > 0 {
@@ -135,7 +144,7 @@ priv fn addresses(o: Options, host: str) -> Vec<str> needs { std.sys.Net, std.sy
         let missing = false
         for kind in [DNS_A, DNS_AAAA] {
             if (kind == DNS_A && !o.ip4) || (kind == DNS_AAAA && !o.ip6) { continue }
-            match dns_lookup(o.resolvers, host, kind) {
+            match dns_lookup(c, o.resolvers, host, kind) {
                 Answer.Values { list } => {
                     answered = true
                     for ip in list { if kind == DNS_A { v4.push(ip.clone()) } else { v6.push(ip.clone()) } }
@@ -149,7 +158,7 @@ priv fn addresses(o: Options, host: str) -> Vec<str> needs { std.sys.Net, std.sy
     } else {
         let r = try std.sys.Dns.resolve(host)
         match r {
-            .Ok(list) => { for ip in list { if parse_v4(ip) is .Some(_) { v4.push(ip.clone()) } else { v6.push(ip.clone()) } } },
+            .Ok(list) => { for ip in list { if parse_v4(ip) is .Some(_) { v4.push(ip.clone()) } else { v6.push(canonical_v6(ip) ?? ip.clone()) } } },
             .Err(e) => { fail unresolved(host, dns_reason(e)) },
         }
     }
@@ -186,16 +195,18 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     if o.command == "discover" && o.payloads.len() > 0 { fail usage("--payload is for scan, not for discover", DESCRIBE_HINT) }
     let choices: Vec<Choice> = Vec.new()
     for p in o.payloads { choices.push(parse_choice(p)?) }
-    check_sizes(choices, o.ports, 1, 1)?
     let payloads = choose_payloads(choices, ports.udp)?
+    let widths = port_widths(choices.len(), payloads, ports.udp)
+    check_sizes(choices, widths, o.ports, 1, 1)?
     if o.detect == "full" || o.detect == "agents" { fail unsupported("", "--detect ${o.detect} is not available in this version", "Use --detect banner or --detect none.") }
     let discovery = discovery_ports(o.discover)?
     if o.command == "discover" && discovery.len() == 0 { fail usage("discover needs a discovery technique, got none", "Example: --discover tcp-connect:80,443") }
     if o.rdns && o.resolvers.len() == 0 { fail usage("--rdns needs --resolver", "Name the DNS server to ask, for example --rdns --resolver 192.168.1.1") }
     if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
-    let p = prepare(o)?
+    let c = Control.new(o, started)
+    let p = prepare(o, c)?
     let (host_size, local_size) = p.hosts.widest()
-    check_sizes(choices, o.ports, host_size, local_size)?
+    check_sizes(choices, widths, o.ports, host_size, local_size)?
     let interrupted = "cannot watch for signals"
     let w = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch { std.sys.IoError { .. } => { fail Refusal { code: "E_INTERNAL", message: interrupted, hint: "Report it as a bug." } } }
 
@@ -204,14 +215,14 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { std.sys.Net, std.sys
     e.put_u64("ports", if o.command == "discover" { 0 } else { ports.tcp.len() + ports.udp.len() })
     e.put_str("ts", std.time.format_rfc3339(std.sys.Clock.wall()))
     let used: Vec<str> = Vec.new()
-    if discovery.len() > 0 { used.push(o.discover.clone()) }
+    if discovery.len() > 0 { used.push(discovery_label(discovery)) }
     if o.command != "discover" && ports.tcp.len() > 0 { used.push("connect") }
     if o.command != "discover" && ports.udp.len() > 0 { used.push("udp") }
     e.put_raw("techniques", json_str_list(used))
     e.put_raw("args", json_str_list(o.args))
     let _ = r.emit(e)
     for u in p.unresolved { let _ = r.emit(u.event()) }
-    let code = run_scan(o, p.hosts, ports, payloads, discovery, p.unresolved.len(), r, w, started)
+    let code = run_scan(c, o, p.hosts, ports, payloads, discovery, p.unresolved.len(), r, w, started)
     // The process ends here, so a watcher that does not close changes nothing.
     let _ = try std.sys.Signals.close(move w)
     code

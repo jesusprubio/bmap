@@ -104,7 +104,7 @@
       "name": "--discover",
       "value": "technique",
       "default": "tcp-connect:80,443",
-      "description": "Host discovery: tcp-connect:<ports>, or none to treat every host as up.",
+      "description": "Host discovery: tcp-connect:<ports>, with TCP ports only, or none to treat every host as up.",
       "available": true
     },
     {
@@ -163,13 +163,13 @@
     {
       "name": "--seed",
       "value": "1-4294967295",
-      "description": "Shuffles the order of hosts and ports. The same seed gives the same order.",
+      "description": "Shuffles the order in which hosts and ports are probed. The same seed gives the same plan. Events come out as probes finish, so their order can change between runs, except with --concurrency 1.",
       "available": true
     },
     {
       "name": "--budget",
       "value": "duration",
-      "description": "Time limit for the whole run. A bare number is seconds.",
+      "description": "Time limit for the whole run, name lookups included. A bare number is seconds.",
       "available": true
     },
     {
@@ -193,7 +193,7 @@
       "name": "--scope",
       "value": "targets",
       "repeatable": true,
-      "description": "Allowlist of IPv4 addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it.",
+      "description": "Allowlist of IPv4 addresses, CIDRs or ranges. BMAP_SCOPE sets it for the operator; flags can only narrow it. An empty value is refused.",
       "available": true
     },
     {

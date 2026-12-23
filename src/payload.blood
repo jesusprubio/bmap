@@ -173,9 +173,15 @@ pub fn parse_choice(text: str) -> Choice fails { Refusal } {
     Choice { text: text.clone(), ports: ports.to_owned(), payload: parse_body(body)? }
 }
 
-/// The size on the wire when `{host}` and `{lhost}` take `host` and `local` bytes and the port
-/// numbers five digits, and whether that is exact.
-priv fn Payload.reach(p: Payload, host: u64, local: u64) -> (u64, bool) {
+/// True when it is a datagram without bytes, however it was written.
+pub fn Payload.is_empty(p: Payload) -> bool {
+    for part in p.parts { if !(part is .Raw { bytes } && bytes.len() == 0) { return false } }
+    true
+}
+
+/// The size on the wire when `{host}`, `{lhost}` and `{port}` take `host`, `local` and `port`
+/// bytes, and whether that is exact. The local port is chosen later, so it counts as five.
+priv fn Payload.reach(p: Payload, host: u64, local: u64, port: u64) -> (u64, bool) {
     let size: u64 = 0
     let exact = true
     for part in p.parts {
@@ -184,17 +190,30 @@ priv fn Payload.reach(p: Payload, host: u64, local: u64) -> (u64, bool) {
             Part.Random { digits } => { size += digits },
             Part.Host => { size += host; exact = false },
             Part.LocalHost => { size += local; exact = false },
-            Part.Port => { size += 5; exact = false },
+            Part.Port => { size += port; exact = false },
             Part.LocalPort => { size += 5; exact = false },
         }
     }
     (size, exact)
 }
 
+/// For each `--payload`, how many digits the longest port number that gets it has.
+pub fn port_widths(count: u64, chosen: Payloads, udp: [u16]) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    for _i in 0..count { out.push(1) }
+    for i in 0..udp.len() {
+        let k = chosen.pick[i]
+        let n = "${udp[i]}".len()
+        if k > 0 && k <= count && n > out[k - 1] { out[k - 1] = n }
+    }
+    out
+}
+
 /// Refuses payloads that could be larger than one datagram allows, before any packet leaves.
-pub fn check_sizes(choices: [Choice], ports: str, host: u64, local: u64) fails { Refusal } {
-    for c in choices {
-        let (size, exact) = c.payload.reach(host, local)
+pub fn check_sizes(choices: [Choice], widths: [u64], ports: str, host: u64, local: u64) fails { Refusal } {
+    for i in 0..choices.len() {
+        let c = choices[i]
+        let (size, exact) = c.payload.reach(host, local, widths[i])
         if size > MAX_PAYLOAD {
             let label = if c.ports.len() > 0 { c.ports.clone() } else { ports.clone() }
             let verb = if exact { "is" } else { "can reach" }

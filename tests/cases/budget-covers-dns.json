@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "name": "budget-covers-dns",
+  "description": "The budget also covers looking names up, over every DNS server, even if no host is left to scan.",
+  "args": [
+    "scan",
+    "silent.example",
+    "-p",
+    "1",
+    "--resolver",
+    "127.0.0.1:47160,127.0.0.1:47161",
+    "--budget",
+    "300ms"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47160
+    },
+    {
+      "proto": "udp",
+      "port": 47161
+    }
+  ],
+  "expect": {
+    "exit": 4,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 0,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "tcp-connect:80,443",
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "silent.example",
+          "-p",
+          "1",
+          "--resolver",
+          "127.0.0.1:47160,127.0.0.1:47161",
+          "--budget",
+          "300ms"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_BUDGET",
+        "message": "time budget of 300ms exhausted",
+        "hint": "Raise --budget, or narrow --ports or the targets."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 0,
+        "duration_ms": 0,
+        "partial": true,
+        "exit": 4
+      }
+    ],
+    "within_ms": 1500
+  }
+}

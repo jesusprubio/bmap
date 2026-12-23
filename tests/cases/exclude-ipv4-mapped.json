@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "name": "exclude-ipv4-mapped",
+  "description": "An IPv4-mapped IPv6 address is the IPv4 host, so excluding that host covers it.",
+  "args": [
+    "scan",
+    "::ffff:127.0.0.1",
+    "-p",
+    "1",
+    "--discover",
+    "none",
+    "--exclude",
+    "127.0.0.1"
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 0,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "::ffff:127.0.0.1",
+          "-p",
+          "1",
+          "--discover",
+          "none",
+          "--exclude",
+          "127.0.0.1"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

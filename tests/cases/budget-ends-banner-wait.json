@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "name": "budget-ends-banner-wait",
+  "description": "A budget that ends while waiting for a banner is a partial run; the port is open anyway.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "47164",
+    "--discover",
+    "none",
+    "--timeout",
+    "10s",
+    "--budget",
+    "500ms"
+  ],
+  "listen": [
+    {
+      "port": 47164
+    }
+  ],
+  "expect": {
+    "exit": 4,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "connect"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "47164",
+          "--discover",
+          "none",
+          "--timeout",
+          "10s",
+          "--budget",
+          "500ms"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47164,
+        "proto": "tcp",
+        "state": "open",
+        "technique": "connect",
+        "reason": "connect-ok",
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_BUDGET",
+        "message": "time budget of 500ms exhausted",
+        "hint": "Raise --budget, or narrow --ports or the targets."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": true,
+        "exit": 4
+      }
+    ],
+    "within_ms": 2500
+  }
+}

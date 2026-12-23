@@ -113,21 +113,22 @@ pub fn reverse_name(ip: str) -> Option<str> {
     .Some("${bits % 256}.${bits / 256 % 256}.${bits / 65536 % 256}.${bits / 16777216}.in-addr.arpa")
 }
 
-priv fn ask(server: std.sys.SocketAddr, name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+priv fn ask(c: Control, server: std.sys.SocketAddr, name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     let id = (std.sys.Clock.now() / 64 % 65536).to_u16()
     let .Some(query) = dns_query(id, name, kind) else { return Answer.NoSuchName }
     let fd = std.sys.dial_udp(server)?
-    let got = try exchange(fd, query, id, kind)
+    let got = try exchange(c, fd, query, id, kind)
     std.sys.Net.close_quiet(move fd)
     match got { .Ok(a) => a, .Err(e) => { fail e } }
 }
 
-priv fn exchange(fd: std.os.Fd, query: std.bytes.Bytes, id: u16, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+priv fn exchange(c: Control, fd: std.os.Fd, query: std.bytes.Bytes, id: u16, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     std.sys.Net.set_nonblocking(fd, true)?
     std.sys.Net.send(fd, query)?
-    let end = std.sys.Clock.now() + DNS_TIMEOUT_MS * NS_PER_MS
+    let ms = c.allowed_ms(DNS_TIMEOUT_MS)
+    let end = std.sys.Clock.now() + ms * NS_PER_MS
     let pause: u64 = 1
-    while std.sys.Clock.now() < end {
+    while !c.stopped() && std.sys.Clock.now() < end {
         let raw = std.bytes.Bytes.new()
         let r = try std.sys.Net.recv_upto(fd, mut raw, 4096)
         match r {
@@ -142,21 +143,24 @@ priv fn exchange(fd: std.os.Fd, query: std.bytes.Bytes, id: u16, kind: u16) -> A
             },
         }
     }
+    // The wait was cut short, so the budget is what ran out, not the server's time.
+    if ms < DNS_TIMEOUT_MS { c.halt(STOP_BUDGET) }
     Answer.Broken
 }
 
-/// Asks each server in turn until one answers.
-pub fn dns_lookup(servers: [str], name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } {
+/// Asks each server in turn until one answers or the run ends.
+pub fn dns_lookup(c: Control, servers: [str], name: str, kind: u16) -> Answer needs { std.sys.Net, std.sys.Clock } {
     for s in servers {
+        if c.expired() { break }
         let addr = try { std.sys.SocketAddr.parse(s)? } catch { std.Malformed { .. } => { continue } }
-        let r = try ask(addr, name, kind)
+        let r = try ask(c, addr, name, kind)
         if r is .Ok(a) { if !(a is .Broken) { return a } }
     }
     Answer.Broken
 }
 
 /// The names that the PTR records of `ip` give, or none.
-pub fn dns_names(servers: [str], ip: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock } {
+pub fn dns_names(c: Control, servers: [str], ip: str) -> Vec<str> needs { std.sys.Net, std.sys.Clock } {
     let .Some(name) = reverse_name(ip) else { return Vec.new() }
-    match dns_lookup(servers, name, DNS_PTR) { Answer.Values { list } => list, _ => Vec.new() }
+    match dns_lookup(c, servers, name, DNS_PTR) { Answer.Values { list } => list, _ => Vec.new() }
 }

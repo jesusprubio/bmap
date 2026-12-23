@@ -11,7 +11,7 @@ Every decision is checked against one question: *can an agent use it correctly o
 3. **Self-describing.** `bmap describe` returns commands, flags, defaults, and examples as JSON. An agent never needs the man page.
 4. **Typed errors.** `{"type":"error","code":"E_SCOPE","message":"...","hint":"..."}` plus stable exit codes.
 5. **Streaming.** Each result is emitted as soon as it is known, so an agent can stop early.
-6. **Deterministic and non-interactive.** No prompts and no TTY output. With `--seed`, results come out in a reproducible order.
+6. **Deterministic and non-interactive.** No prompts and no TTY output. The plan of a run (which probes, and in which order they are handed to the workers) depends only on the arguments. Events are printed as probes finish (principle 5), so their order is only reproducible with `--concurrency 1`.
 7. **Safe by default.** Explicit scope, rate limiting, and protection against scanning out of scope.
 8. **The CLI is the interface.** No MCP server or other wrapper: any agent with a shell already knows how to run a command and read JSON. A wrapper would add a dependency, a process, and tokens (tool definitions in context) without adding anything.
 9. **Least privilege.** The default techniques need no root (TCP connect, UDP, application probes), so they work in Termux and in containers. Raw-packet techniques (ARP, SYN, ICMP…) are used only when asked for and when the process has the privileges; otherwise bmap fails with `E_PRIVILEGE` and a hint, never silently falls back. Blood's effects (`needs { Net, Clock, Tasks }`) guarantee the binary does not touch `Fs` unless asked to.
@@ -42,9 +42,9 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--technique` / `-t`: one or more port scan techniques (section 6.3). By default, the ports decide: `connect` for TCP and `udp` for UDP. When given, it must match them: UDP ports without `udp`, or the other way round, are `E_USAGE`.
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
-- `--exclude <targets>`, `--exclude-ports <ports>`.
+- `--exclude <targets>`, `--exclude-ports <ports>`. Addresses are compared by value: any spelling of an IPv6 address matches, also when DNS gave it, and an IPv4-mapped one (`::ffff:10.0.0.1`) is that IPv4 host.
 - `--profile polite|normal|fast`: speed by name. It only sets defaults: `--rate`, `--concurrency` and `--timeout` override it wherever they are written.
-- `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it the order is fixed, so runs are comparable.
+- `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it they go in natural order. Either way this is the order in which probes are handed to the workers. With more than one worker, neither the order in which packets leave nor the order of the events is promised: compare runs by host, port and protocol, not by line.
 - `--resolver <address[:port]>`: DNS servers to ask instead of the system resolver. `--ip-version 4|6|4,6` and `--all-ips` choose which addresses of a hostname to scan. `--rdns` adds PTR names to `host` events; it needs `--resolver`, because the standard library has no reverse lookups.
 
 There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjson` does the same, and bmap needs no access to the filesystem.
@@ -54,7 +54,7 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 - `--intrusive`: allows techniques that go beyond fingerprinting (enumeration, idle scan). Off by default.
 - `--fields host,port,service.name`: trims `host` and `port` events to those top-level fields, to save tokens. `start`, `error` and `summary` stay whole.
 - `--only open`: emit only open ports (default `open`; use `all` to include closed and filtered).
-- `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. SIGINT and SIGTERM also end with a partial summary.
+- `--budget`: hard time limit (`30s`, `5m`; a bare number is seconds). It counts from the start, so it covers name lookups and banners too. When it runs out, emit `E_BUDGET` and a `summary` with `"partial":true`. One exception: the system resolver cannot be interrupted, so a lookup in progress ends first; with `--resolver` the limit is exact. SIGINT and SIGTERM also end with a partial summary.
 - `--human`: text for people, with the same information.
 
 ## 3. Events (schema v1)
@@ -135,6 +135,8 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `ip-proto` | IP packets with different protocol numbers; any reply means the host is up | Yes |
 
 \* On Linux, `icmp-echo` works without root through unprivileged ICMP sockets when `net.ipv4.ping_group_range` allows it; bmap uses them when available.
+
+`tcp-connect` takes TCP ports only; a `U:` or `S:` one is refused. The events name the ports in order, with runs as ranges (`tcp-connect:80,443,8000-8100`), however `--discover` was written.
 
 ### 6.2 Local discovery and multicast (layer 2 and application)
 
@@ -241,7 +243,7 @@ A `--payload` that no scanned port would get is an error, never ignored.
 
 Every `port` event reports what was sent: `"payload":{"source":"custom|builtin|empty","name":"…","size":N}`, so the agent always knows which probe produced which answer.
 
-**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). It is checked for the longest target before any probe leaves. Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
+**Limits:** at most 1400 bytes after expanding placeholders (one datagram, no IP fragmentation). It is checked before any probe leaves, for the longest target and the longest port number that would get the payload; the local port, not known yet, counts as five digits. Rate limiting and scope rules apply as usual. The custom payload is the caller's choice and responsibility; bmap's own library only contains discovery requests.
 
 **Built-in library** (`data/payloads.json`, schema in `schema/v1/payloads.schema.json`): written by us from the public specifications (RFCs and protocol documents), each entry with its reference, under the project's MIT license. CI checks the format, the hex, the placeholders, and the size, and each entry was checked by parsing it with an independent implementation (dnspython, scapy, pysnmp).
 
@@ -344,7 +346,7 @@ Blood's effect system makes the capabilities auditable: `report.blood` cannot op
 ## 9. Safety
 
 - Refuses more than a `/24` of public addresses without `--i-have-authorization`, per target and in total, so a large range cannot be passed in pieces.
-- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist bmap cannot read refuses everything.
+- `--scope <targets>`: an allowlist; anything outside it is rejected with `E_SCOPE` before any probe. Hostnames are checked by every address they resolve to that would be scanned. `BMAP_SCOPE` also covers the servers in `--resolver`, which receive packets too. An allowlist that is empty or that bmap cannot read refuses everything.
 - Default rate limit of 1000 probes per second, so it does not saturate networks.
 - Intrusive techniques (enumeration, `idle`, zone transfers, GATT/SDP listing) need `--intrusive`. Without it, bmap only identifies services. No credential guessing or logins, even with `--intrusive`.
 - Wireless: IP scope rules do not apply to radio, so wireless mapping is passive and read-only by default. `--redact` hashes client and device MAC addresses so the output can be shared without personal data.

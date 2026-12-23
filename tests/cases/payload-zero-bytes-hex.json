@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "name": "payload-zero-bytes-hex",
+  "description": "A zero-byte payload written as hex: sends one empty datagram.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "U:47171",
+    "--payload",
+    "hex:",
+    "--retries",
+    "0",
+    "--discover",
+    "none"
+  ],
+  "listen": [
+    {
+      "proto": "udp",
+      "port": 47171,
+      "only_hex": "",
+      "reply": "ok",
+      "receives": 1
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "events": [
+      {
+        "v": 1,
+        "type": "start",
+        "targets": 1,
+        "ports": 1,
+        "ts": "2026-01-01T00:00:00Z",
+        "techniques": [
+          "udp"
+        ],
+        "args": [
+          "scan",
+          "127.0.0.1",
+          "-p",
+          "U:47171",
+          "--payload",
+          "hex:",
+          "--retries",
+          "0",
+          "--discover",
+          "none"
+        ]
+      },
+      {
+        "v": 1,
+        "type": "port",
+        "host": "127.0.0.1",
+        "port": 47171,
+        "proto": "udp",
+        "state": "open",
+        "technique": "udp",
+        "reason": "udp-response",
+        "payload": {
+          "source": "custom",
+          "size": 0
+        },
+        "rtt_ms": 0
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 1,
+        "closed": 0,
+        "filtered": 0,
+        "open_filtered": 0,
+        "hosts_up": 1,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 0
+      }
+    ]
+  }
+}

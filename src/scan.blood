@@ -88,7 +88,7 @@ priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter,
         // One answer is enough.
         if state[host].load(std.sync.Ordering.Acquire) == HOST_SILENT {
             let h = hosts.at(host)
-            let reason = match probe(c, h.ip, port) {
+            let reason = match probe(c, h.ip, port, false) {
                 Outcome.Open { .. } => "connect-ok",
                 Outcome.Closed { .. } => "connect-refused",
                 Outcome.Stopped => { break },
@@ -99,7 +99,7 @@ priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter,
                 let (_, first) = state[host].compare_exchange(HOST_SILENT, HOST_ANSWERED, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
                 if first {
                     // Asked before taking the lock: a slow DNS server must not hold the others.
-                    let names: Vec<str> = if resolvers.len() > 0 { dns_names(resolvers, h.ip) } else { Vec.new() }
+                    let names: Vec<str> = if resolvers.len() > 0 { dns_names(c, resolvers, h.ip) } else { Vec.new() }
                     out.with { mut _t => send(c, r, host_event(h, true, technique, reason, names)) }
                 }
             }
@@ -124,7 +124,7 @@ priv fn failure(host: str, port: u16, what: str) -> Event {
 }
 
 /// Sends every probe to the hosts whose indices are in `ups`, or on every host when `everyone`.
-priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, probes: Probes, state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u64], everyone: bool, probes: Probes, banner: bool, state: [std.sync.Atomic<u8>], show_all: bool, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let n = if everyone { hosts.total } else { ups.len() }
     let total = n * probes.len()
     while !c.stopped() {
@@ -137,7 +137,7 @@ priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u
         let udp = probes.is_udp(k)
         let port = probes.port(k)
         let h = hosts.at(host)
-        let (outcome, size): (Outcome, u64) = if udp { probe_udp(c, h, port, probes.payload(k)) } else { (probe(c, h.ip, port), 0) }
+        let (outcome, size): (Outcome, u64) = if udp { probe_udp(c, h, port, probes.payload(k)) } else { (probe(c, h.ip, port, banner), 0) }
         match outcome {
             Outcome.Open { ms, service } => {
                 state[host].store(HOST_ANSWERED, std.sync.Ordering.Release)
@@ -169,16 +169,7 @@ priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u
 }
 
 /// Runs discovery and the port scan, and returns the exit code.
-pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: [u16], resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
-    let c = Control {
-        stop: std.sync.Atomic.new(0),
-        slot: std.sync.Atomic.new(0),
-        interval_ns: 1000000000 / o.rate,
-        deadline_ns: if o.budget_ms == 0 { 0 } else { started + o.budget_ms * NS_PER_MS },
-        timeout_ms: o.timeout_ms,
-        retries: o.retries,
-        banner: false,
-    }
+pub fn run_scan(c: Control, o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: [u16], resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
     let state: Vec<std.sync.Atomic<u8>> = Vec.new()
     for _i in 0..hosts.total { state.push(std.sync.Atomic.new(HOST_SILENT)) }
     let out = std.sync.Mutex.new(Tally { open: 0, closed: 0, filtered: 0, silent: 0, failed: 0, unsettled: Vec.new() })
@@ -187,7 +178,10 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, di
 
     // DNS servers, only when names are wanted.
     let namers: Vec<str> = if o.rdns { o.resolvers.clone() } else { Vec.new() }
-    if discovery.len() > 0 && hosts.total > 0 {
+    // Name lookups may have used up the budget already.
+    let late = c.expired()
+    let label = discovery_label(discovery)
+    if discovery.len() > 0 && hosts.total > 0 && !late {
         let order = Order.new(hosts.total * discovery.len(), o.seed)
         let left: Vec<std.sync.Atomic<u32>> = Vec.new()
         for _i in 0..hosts.total { left.push(std.sync.Atomic.new(discovery.len().to_u32())) }
@@ -198,7 +192,7 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, di
             let tasks = Vec.new()
             for _i in 0..n {
                 tasks.push(fork {
-                    discover_worker(c, order, namers, r, hosts, discovery, state, left, show_all, o.discover, next, out)
+                    discover_worker(c, order, namers, r, hosts, discovery, state, left, show_all, label, next, out)
                     let _ = active.fetch_sub(1, std.sync.Ordering.AcqRel)
                 })
             }
@@ -214,7 +208,6 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, di
     let probes = Probes { ports: ports.clone(), payloads: payloads.clone() }
     let jobs = (if everyone { hosts.total } else { hosts_up }) * probes.len()
     if !only_hosts && jobs > 0 && !c.stopped() {
-        c.banner = o.detect == "banner"
         let next = std.sync.Atomic.new(0)
         let order = Order.new(jobs, o.seed)
         let n = workers(o, jobs)
@@ -223,7 +216,7 @@ pub fn run_scan(o: Options, hosts: Hosts, ports: PortSet, payloads: Payloads, di
             let tasks = Vec.new()
             for _i in 0..n {
                 tasks.push(fork {
-                    scan_worker(c, order, r, hosts, ups, everyone, probes, state, show_all, next, out)
+                    scan_worker(c, order, r, hosts, ups, everyone, probes, o.detect == "banner", state, show_all, next, out)
                     let _ = active.fetch_sub(1, std.sync.Ordering.AcqRel)
                 })
             }

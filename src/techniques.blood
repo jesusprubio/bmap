@@ -48,5 +48,24 @@ pub fn discovery_ports(spec: str) -> Vec<u16> fails { Refusal } {
     if !discovery_techniques().contains(name) { fail usage("unknown discovery technique $name", TECHNIQUES_HINT) }
     if name != "tcp-connect" { fail unsupported(name, "technique $name is not available in this version", TECHNIQUES_HINT) }
     if colon + 1 >= spec.len() { fail usage("--discover tcp-connect needs ports", "Example: --discover tcp-connect:80,443") }
-    parse_ports(spec[colon + 1..spec.len()], "")?.tcp
+    let ports = parse_ports(spec[colon + 1..spec.len()], "")?
+    if ports.udp.len() > 0 { fail usage("--discover tcp-connect takes TCP ports, not U: ones", "Example: --discover tcp-connect:80,443. To scan UDP ports, use -p U:53.") }
+    ports.tcp
+}
+
+/// The discovery technique as the events name it: its ports in order, with runs of three or
+/// more as a range. It does not depend on how `--discover` was written.
+pub fn discovery_label(ports: [u16]) -> str {
+    let out = "tcp-connect:"
+    let i: u64 = 0
+    while i < ports.len() {
+        let j = i
+        while j + 1 < ports.len() && ports[j + 1].to_u64() == ports[j].to_u64() + 1 { j += 1 }
+        if j < i + 2 { j = i }
+        if i > 0 { out.push(",") }
+        out.push("${ports[i]}")
+        if j > i { out.push("-${ports[j]}") }
+        i = j + 1
+    }
+    out
 }

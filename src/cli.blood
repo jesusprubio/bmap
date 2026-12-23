@@ -225,7 +225,13 @@ priv fn apply_flag(mut o: Options, flag: str, value: str) fails { Refusal } {
         o.only = value.clone()
     }
     else if flag == "--fields" { for f in split_list(value) { o.fields.push(f.clone()) } }
-    else if flag == "--scope" { for s in split_list(value) { o.scope.push(s.clone()) } }
+    else if flag == "--scope" {
+        let ranges = split_list(value)
+        // An empty value is not the same as no flag: a script whose variable is empty must not
+        // lose the limit it meant to set.
+        if ranges.len() == 0 { fail out_of_scope("--scope is empty", "Set it to the ranges that may be scanned, or leave it out.") }
+        for s in ranges { o.scope.push(s.clone()) }
+    }
     else if flag == "--exclude" { for s in split_list(value) { o.exclude.push(s.clone()) } }
     else if flag == "--exclude-ports" { o.exclude_ports = value.clone() }
     else if flag == "--seed" { o.seed = parse_count(flag, value, 1, MAX_SEED)? }

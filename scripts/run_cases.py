@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -70,6 +71,9 @@ class Listener:
         except OSError:
             pass
 
+    def problems(self):
+        return []
+
     def close(self):
         self.sock.close()
 
@@ -78,7 +82,7 @@ class UdpListener:
     """A UDP service. It answers `reply`, if there is one, to the datagrams that it expects."""
 
     def __init__(self, spec):
-        self.spec, self.left_to_ignore = spec, spec.get("ignore_first", 0)
+        self.spec, self.left_to_ignore, self.received = spec, spec.get("ignore_first", 0), 0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((spec.get("host", "127.0.0.1"), spec["port"]))
         threading.Thread(target=self.serve, daemon=True).start()
@@ -92,6 +96,7 @@ class UdpListener:
         while True:
             try:
                 data, peer = self.sock.recvfrom(65535)
+                self.received += 1
                 if not self.expected(data) or "reply" not in self.spec:
                     continue
                 if self.left_to_ignore:
@@ -100,6 +105,14 @@ class UdpListener:
                 self.sock.sendto(self.spec["reply"].encode(), peer)
             except OSError:
                 return
+
+    def problems(self):
+        """Compares how many datagrams came with `receives`, leaving time for one too many."""
+        if "receives" not in self.spec:
+            return []
+        time.sleep(0.2)
+        want, port = self.spec["receives"], self.spec["port"]
+        return [] if self.received == want else [f"UDP port {port} got {self.received} datagrams, expected {want}"]
 
     def close(self):
         self.sock.close()
@@ -159,10 +172,26 @@ def run(binary, case):
         for spec in case.get("listen", []):
             listeners.append(UdpListener(spec) if spec.get("proto") == "udp" else Listener(spec))
         env = {k: v for k, v in os.environ.items() if k != "BMAP_SCOPE"} | case.get("env", {})
-        done = subprocess.run([binary, *case["args"]], input=case.get("stdin", "").encode(), env=env, capture_output=True, timeout=60)
-        problems = judge(case, done.returncode, done.stdout.decode())
-        if done.stderr:
-            problems.append(f"wrote to stderr: {done.stderr.decode(errors='replace')[:300]!r}")
+        started = time.monotonic()
+        with subprocess.Popen([binary, *case["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
+            timer = threading.Timer(case.get("sigterm_after_ms", 0) / 1000, process.terminate)
+            if "sigterm_after_ms" in case:
+                timer.start()
+            try:
+                stdout, stderr = process.communicate(case.get("stdin", "").encode(), timeout=60)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise
+            finally:
+                timer.cancel()
+        took = (time.monotonic() - started) * 1000
+        problems = judge(case, process.returncode, stdout.decode())
+        if took > case["expect"].get("within_ms", 60000):
+            problems.append(f"took {took:.0f} ms, expected at most {case['expect']['within_ms']}")
+        if stderr:
+            problems.append(f"wrote to stderr: {stderr.decode(errors='replace')[:300]!r}")
+        for one in listeners:
+            problems += one.problems()
         return problems
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         return [f"{type(e).__name__}: {e}"]

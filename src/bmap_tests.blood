@@ -227,3 +227,22 @@ test "which payload a port gets" {
     let none = try choose_payloads([parse_choice("empty")?], [])
     assert none is .Err(_)
 }
+
+test "IPv6 addresses compare by value" {
+    assert canonical_v6("2001:DB8:0:0:0:0:0:6") == Option.Some("2001:db8::6")
+    assert canonical_v6("0:0:0:0:0:0:0:1") == canonical_v6("::1")
+    assert canonical_v6("192.0.2.1") is .None
+    assert mapped_v4("::ffff:192.0.2.1") == parse_v4("192.0.2.1")
+    assert mapped_v4("2001:db8::1") is .None
+    let h = Hosts.new()
+    h.add_one("", "::1")
+    h.add_one("0::1", "::1")
+    h.add_one("a.example", "::1")
+    assert h.total == 2
+}
+
+test "discovery labels" {
+    assert discovery_label(discovery_ports("tcp-connect:443, 80")?) == "tcp-connect:80,443"
+    assert discovery_label(discovery_ports("tcp-connect:80,81,443,9000-9002")?) == "tcp-connect:80,81,443,9000-9002"
+    assert discovery_label(discovery_ports("tcp-connect:all")?) == "tcp-connect:1-65535"
+}

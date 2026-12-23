@@ -7,7 +7,8 @@ pub struct Span { lo: u64, hi: u64 }
 /// What one target token means before any name is resolved.
 pub enum Target {
     V4 { span: Span },
-    V6 { ip: str },
+    /// `text` as typed, `ip` in the one spelling of RFC 5952, so equal addresses compare equal.
+    V6 { text: str, ip: str },
     Name { host: str },
 }
 
@@ -55,9 +56,21 @@ pub fn parse_v4(s: str) -> Option<u64> {
     if parts == 4 { .Some(bits) } else { .None }
 }
 
-priv fn is_v6(s: str) -> bool {
+/// `s` as RFC 5952 writes it, or nothing when it is not an IPv6 address.
+pub fn canonical_v6(s: str) -> Option<str> {
     let r = try std.sys.Ipv6Addr.parse(s)
-    r is .Ok(_)
+    match r { .Ok(ip) => .Some(ip.text()), .Err(_) => .None }
+}
+
+/// The IPv4 address inside an IPv4-mapped IPv6 one (`::ffff:a.b.c.d`, RFC 4291 section
+/// 2.5.5.2). Connecting to it reaches that IPv4 host.
+pub fn mapped_v4(ip: str) -> Option<u64> {
+    let r = try std.sys.Ipv6Addr.parse(ip)
+    let .Ok(a) = r else { return .None }
+    let b = a.octets()
+    for i in 0..10 { if b[i] != 0 { return .None } }
+    if b[10] != 255 || b[11] != 255 { return .None }
+    .Some(b[12].to_u64() * 16777216 + b[13].to_u64() * 65536 + b[14].to_u64() * 256 + b[15].to_u64())
 }
 
 priv fn is_hostname(s: str) -> bool {
@@ -76,7 +89,7 @@ priv fn is_hostname(s: str) -> bool {
 pub fn parse_target(token: str) -> Target fails { Refusal } {
     let slash = try { token.find("/")? } catch { NotFound { .. } => token.len() }
     if slash < token.len() {
-        if is_v6(token[0..slash]) { fail bad_target("invalid target $token: IPv6 ranges are not supported, give single addresses") }
+        if canonical_v6(token[0..slash]) is .Some(_) { fail bad_target("invalid target $token: IPv6 ranges are not supported, give single addresses") }
         let base = parse_v4(token[0..slash]) ?? { fail bad_target("invalid target $token: not an IPv4 network") }
         let text = token[slash + 1..token.len()]
         let bits = if is_digits(text) { std.num.parse_u64(text) ?? 33 } else { 33 }
@@ -86,7 +99,7 @@ pub fn parse_target(token: str) -> Target fails { Refusal } {
         return Target.V4 { span: Span { lo, hi: lo + size - 1 } }
     }
     if parse_v4(token) is .Some(ip) { return Target.V4 { span: Span { lo: ip, hi: ip } } }
-    if is_v6(token) { return Target.V6 { ip: token.clone() } }
+    if canonical_v6(token) is .Some(ip) { return Target.V6 { text: token.clone(), ip } }
     let dash = try { token.find("-")? } catch { NotFound { .. } => token.len() }
     if dash < token.len() {
         if parse_v4(token[0..dash]) is .Some(lo) {
@@ -146,7 +159,11 @@ pub fn Hosts.add_span(mut h: Hosts, s: Span) {
 }
 
 pub fn Hosts.add_one(mut h: Hosts, name: str, ip: str) {
-    for s in h.sets { if s.ip == ip && s.name == name { return () } }
+    // Two spellings of one IPv6 address are one host; two names of it are two.
+    let literal = name.len() == 0 || name.contains(":")
+    for s in h.sets {
+        if s.ip == ip && (s.name == name || (literal && (s.name.len() == 0 || s.name.contains(":")))) { return () }
+    }
     h.sets.push(HostSet { name: name.clone(), ip: ip.clone(), lo: 0, count: 1, first: h.total })
     h.total += 1
 }
@@ -159,7 +176,7 @@ pub fn Hosts.widest(h: Hosts) -> (u64, u64) {
         let v6 = s.ip.contains(":")
         // "[" + 39 characters + "]".
         if v6 { local = 41 }
-        let n: u64 = if s.name.len() > 0 { s.name.len() } else if v6 { s.ip.len() + 2 } else { 15 }
+        let n: u64 = if s.name.contains(":") { s.name.len() + 2 } else if s.name.len() > 0 { s.name.len() } else if v6 { s.ip.len() + 2 } else { 15 }
         if n > host { host = n }
     }
     (host, local)

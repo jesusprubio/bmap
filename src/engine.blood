@@ -11,7 +11,18 @@ pub struct Control {
     deadline_ns: u64,
     timeout_ms: u64,
     retries: u64,
-    banner: bool,
+}
+
+/// `started` is when the run began (monotonic ns): `--budget` counts name lookups too.
+pub fn Control.new(o: Options, started: u64) -> Control {
+    Control {
+        stop: std.sync.Atomic.new(0),
+        slot: std.sync.Atomic.new(0),
+        interval_ns: 1000000000 / o.rate,
+        deadline_ns: if o.budget_ms == 0 { 0 } else { started + o.budget_ms * NS_PER_MS },
+        timeout_ms: o.timeout_ms,
+        retries: o.retries,
+    }
 }
 
 pub const STOP_BUDGET: u64 = 1
@@ -47,8 +58,11 @@ pub fn Control.halt(c: Control, why: u64) {
     let _ = c.stop.compare_exchange(0, why, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
 }
 
+/// True when the run must end, also when nobody had noticed yet that the budget is gone.
+pub fn Control.expired(c: Control) -> bool needs { std.sys.Clock } { c.allowed_ms(1) == 0 }
+
 /// Milliseconds a probe may take now: `want`, or less when the budget is about to end.
-priv fn Control.allowed_ms(c: Control, want: u64) -> u64 needs { std.sys.Clock } {
+pub fn Control.allowed_ms(c: Control, want: u64) -> u64 needs { std.sys.Clock } {
     if c.stopped() { return 0 }
     if c.deadline_ns == 0 { return want }
     let now = std.sys.Clock.now()
@@ -76,14 +90,20 @@ priv fn Control.pace(c: Control) needs { std.sys.Clock } {
     }
 }
 
-/// Reads what the service says first, for at most `wait_ms`.
-priv fn listen_banner(fd: std.os.Fd, wait_ms: u64) -> Option<Service> needs { std.sys.Net, std.sys.Clock } {
+/// Reads what the service says first, for at most `--timeout`. The port is open whatever happens
+/// here, but a wait that the budget cuts short ends the run.
+priv fn listen_banner(c: Control, fd: std.os.Fd) -> Option<Service> needs { std.sys.Net, std.sys.Clock } {
     let raw = std.bytes.Bytes.new()
-    let end = std.sys.Clock.now() + wait_ms * NS_PER_MS
+    let ms = c.allowed_ms(c.timeout_ms)
+    let end = std.sys.Clock.now() + ms * NS_PER_MS
     let ready = try std.sys.Net.set_nonblocking(fd, true)
     if ready is .Err(_) { return .None }
     let pause: u64 = 1
-    while std.sys.Clock.now() < end {
+    while !c.stopped() {
+        if std.sys.Clock.now() >= end {
+            if ms < c.timeout_ms { c.halt(STOP_BUDGET) }
+            break
+        }
         let got = try std.sys.Net.recv_upto(fd, mut raw, 1024)
         match got {
             .Ok(_) => { break },
@@ -99,13 +119,13 @@ priv fn listen_banner(fd: std.os.Fd, wait_ms: u64) -> Option<Service> needs { st
     if raw.len() == 0 { .None } else { .Some(identify(raw.view_of())) }
 }
 
-priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms: u64) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+priv fn session(addr: std.sys.SocketAddr, addr_port: u16, c: Control, timeout_ms: u64, banner: bool) -> Reply needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
     let t0 = std.sys.Clock.now()
     let limit = std.os.Timespec { sec: (timeout_ms / 1000).to_i64(), nsec: (timeout_ms % 1000 * NS_PER_MS).to_i64() }
     let fd = std.sys.Net.connect(addr, .Some(limit))?
     let ms = (std.sys.Clock.now() - t0) / NS_PER_MS
     let own_port = std.sys.Net.local_port(fd) ?? 0
-    let service: Option<Service> = if c.banner && own_port != addr_port { listen_banner(fd, c.allowed_ms(c.timeout_ms)) } else { .None }
+    let service: Option<Service> = if banner && own_port != addr_port { listen_banner(c, fd) } else { .None }
     std.sys.Net.close_quiet(move fd)
     Reply { ms, service, own_port }
 }
@@ -129,7 +149,7 @@ priv fn is_shortage(code: i32) -> bool {
 }
 
 /// Connects to one port, repeating after a timeout up to `--retries` times.
-pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std.sys.Clock } {
+pub fn probe(c: Control, ip: str, port: u16, banner: bool) -> Outcome needs { std.sys.Net, std.sys.Clock } {
     let addr = try { std.sys.SocketAddr.parse_ip(ip, port)? } catch { std.Malformed { .. } => { return Outcome.Failed { what: "bad address $ip" } } }
     let tries: u64 = 0
     let starved: u64 = 0
@@ -139,7 +159,7 @@ pub fn probe(c: Control, ip: str, port: u16) -> Outcome needs { std.sys.Net, std
         let ms = c.allowed_ms(c.timeout_ms)
         if ms == 0 { return Outcome.Stopped }
         let t0 = std.sys.Clock.now()
-        let r = try session(addr, port, c, ms)
+        let r = try session(addr, port, c, ms, banner)
         let e = match r {
             .Ok(reply) => {
                 // Scanning this machine, a socket whose own port is the target port connects to
@@ -234,7 +254,7 @@ priv fn ask_udp(c: Control, fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: std.
 /// happened and the size of the last datagram. `Filtered` means that nothing came back.
 pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, u64) needs { std.sys.Net, std.sys.Clock } {
     let addr = try { std.sys.SocketAddr.parse_ip(h.ip, port)? } catch { std.Malformed { .. } => { return (Outcome.Failed { what: "bad address ${h.ip}" }, 0) } }
-    let early = payload.parts.len() == 0 && std.os.target() is .MacOs
+    let early = payload.is_empty() && std.os.target() is .MacOs
     let tries: u64 = 0
     let starved: u64 = 0
     let size: u64 = 0

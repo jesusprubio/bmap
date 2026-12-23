@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "name": "scope-flag-blank",
+  "description": "A --scope of only blanks and commas is as empty as an empty one.",
+  "args": [
+    "scan",
+    "127.0.0.1",
+    "-p",
+    "1",
+    "--scope",
+    " , "
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 3,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_SCOPE",
+        "message": "--scope is empty",
+        "hint": "Set it to the ranges that may be scanned, or leave it out."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 3
+      }
+    ]
+  }
+}
