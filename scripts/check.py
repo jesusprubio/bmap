@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The fail-closed gate for BMap's contract.
+"""The fail-closed gate for bmap's contract.
 
 CI runs this on every pull request. A change is accepted only if every
 check passes; anything the script does not recognise is a failure, not a
@@ -38,7 +38,7 @@ SCHEMAS = ROOT / "schema/v1"
 # Codes that cannot be triggered on purpose. Keep this list short and
 # justify every entry.
 UNTESTABLE = {
-    "E_INTERNAL": "a bug in BMap; there is no input that should cause it",
+    "E_INTERNAL": "a bug in bmap; there is no input that should cause it",
     5: "exit code of E_INTERNAL",
 }
 

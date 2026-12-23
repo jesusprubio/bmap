@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:bmap:schema:v1:payloads",
-  "title": "BMap built-in payload library (schema v1)",
+  "title": "bmap built-in payload library (schema v1)",
   "description": "Format of data/payloads.json, and of the output of `bmap payloads`.",
   "type": "object",
   "required": ["v", "payloads"],

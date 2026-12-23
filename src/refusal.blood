@@ -1,6 +1,6 @@
 namespace bmap
 
-/// Why BMap refuses to run, or why one host or port failed. `code` is one of the schema's
+/// Why bmap refuses to run, or why one host or port failed. `code` is one of the schema's
 /// error codes (`E_USAGE`, `E_TARGET`, ...); `hint` says what to do next.
 pub struct Refusal {
     code: str,
@@ -30,7 +30,7 @@ pub fn unsupported(technique: str, message: str, hint: str) -> Refusal {
     Refusal { code: "E_UNSUPPORTED", message: message.clone(), hint: hint.clone(), technique: technique.clone() }
 }
 
-/// The process exit code for a refusal that stops BMap before scanning.
+/// The process exit code for a refusal that stops bmap before scanning.
 pub fn Refusal.exit_code(r: Refusal) -> u8 {
     if r.code == "E_USAGE" || r.code == "E_TARGET" { 2 }
     else if r.code == "E_SCOPE" { 3 }

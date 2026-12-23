@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every literal case in tests/cases/ against a BMap binary.
+"""Runs every literal case in tests/cases/ against a bmap binary.
 
     python3 scripts/run_cases.py ./bmap            run what this machine can
     python3 scripts/run_cases.py --merge *.ndjson  join reports of several machines

@@ -1,7 +1,7 @@
 {
   "v": 1,
   "name": "budget-exhausted",
-  "description": "When --budget runs out, BMap emits E_BUDGET and a partial summary, and exits 4.",
+  "description": "When --budget runs out, bmap emits E_BUDGET and a partial summary, and exits 4.",
   "args": [
     "scan",
     "192.0.2.128/26",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:bmap:schema:v1:case",
-  "title": "BMap test case (schema v1)",
+  "title": "bmap test case (schema v1)",
   "description": "A literal test case: the command to run and the exact output expected. No expressions and no test framework: data only.",
   "type": "object",
   "required": ["v", "name", "description", "args", "expect"],
@@ -43,9 +43,9 @@
         "events": {
           "type": "array",
           "items": { "type": "object" },
-          "description": "Every event BMap must print, each one a complete event valid against event.schema.json."
+          "description": "Every event bmap must print, each one a complete event valid against event.schema.json."
         },
-        "text": { "type": "string", "description": "The exact text BMap must print, for --human." },
+        "text": { "type": "string", "description": "The exact text bmap must print, for --human." },
         "json_file": { "type": "string", "description": "For commands that print one JSON document: a file of this repository whose top-level members must all be in it, unchanged." },
         "ordered": { "type": "boolean", "default": false, "description": "true if events must appear in this order." },
         "ignore": {
@@ -54,7 +54,7 @@
           "default": ["ts", "duration_ms", "rtt_ms"],
           "description": "Fields whose values are not compared (they must still be present if listed in the event)."
         },
-        "only_listed": { "type": "boolean", "default": true, "description": "true if BMap must print no events other than those listed." }
+        "only_listed": { "type": "boolean", "default": true, "description": "true if bmap must print no events other than those listed." }
       }
     }
   }

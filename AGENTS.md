@@ -2,10 +2,10 @@
 
 @README.md
 
-The README above says what BMap is, what works and how to build it. This file only adds the rules for changing it.
+The README above says what bmap is, what works and how to build it. This file only adds the rules for changing it.
 
 - Everything in this repository is written in English: code, comments, identifiers, docs, commit messages, PR titles and descriptions, issues, and CI output.
-- The product is written BMap in prose. Everything typed or parsed stays `bmap`: the repository, the binary, commands, the package, file names and identifiers (`BMAP_SCOPE` is a variable).
+- The name is always written `bmap`, in lower case, also in prose and at the start of a sentence, like the other Blood tools.
 - The design lives in `docs/DESIGN.md`. Read it before changing behaviour, and keep it up to date.
 - Do not add an MCP server or any other wrapper around the CLI.
 - Never add attacks, exploits, credential guessing, cracking, deauthentication, injection, pairing, or vulnerability checks.

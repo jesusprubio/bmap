@@ -1,6 +1,6 @@
 namespace bmap
 
-/// The default TCP port list (`top100`): 100 ports chosen by hand for BMap from the IANA Service
+/// The default TCP port list (`top100`): 100 ports chosen by hand for bmap from the IANA Service
 /// Name and Transport Protocol Port Number Registry and the documented defaults of common
 /// software (databases, container platforms, industrial protocols, local AI runtimes). It is our
 /// own choice, sorted by port number, and not derived from any scanner's frequency data.
