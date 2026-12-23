@@ -306,7 +306,7 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net,
 
 priv fn run(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     if o.command == "scan" || o.command == "discover" { return scan_command(o, r)? }
-    if o.command == "wifi" || o.command == "bt" || o.command == "probe" {
+    if o.command == "probe" {
         fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
     }
     let text = document(o)?

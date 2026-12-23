@@ -17,9 +17,6 @@
         "start",
         "host",
         "port",
-        "wifi_network",
-        "wifi_client",
-        "bt_device",
         "error",
         "summary"
       ]
@@ -34,15 +31,6 @@
     },
     {
       "$ref": "#/$defs/port"
-    },
-    {
-      "$ref": "#/$defs/wifi_network"
-    },
-    {
-      "$ref": "#/$defs/wifi_client"
-    },
-    {
-      "$ref": "#/$defs/bt_device"
     },
     {
       "$ref": "#/$defs/error"
@@ -84,7 +72,7 @@
     "technique": {
       "type": "string",
       "pattern": "^[a-z0-9-]+(:[0-9,\\-]+)?$",
-      "description": "Technique that produced the result, as named in docs/DESIGN.md section 6 (e.g. connect, syn, udp, arp, ble-scan)."
+      "description": "Technique that produced the result, as named in docs/DESIGN.md section 6 (e.g. connect, syn, udp, arp, mdns)."
     },
     "reason": {
       "enum": [
@@ -111,11 +99,6 @@
         "app-response"
       ],
       "description": "Why bmap concluded the state, in one token."
-    },
-    "signal_dbm": {
-      "type": "integer",
-      "minimum": -120,
-      "maximum": 20
     },
     "start": {
       "type": "object",
@@ -596,220 +579,6 @@
         }
       }
     },
-    "wifi_network": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "type",
-        "bssid",
-        "band",
-        "channel",
-        "signal_dbm",
-        "security",
-        "technique"
-      ],
-      "properties": {
-        "v": {
-          "const": 1
-        },
-        "type": {
-          "const": "wifi_network"
-        },
-        "bssid": {
-          "$ref": "#/$defs/mac"
-        },
-        "ssid": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "hidden": {
-          "type": "boolean"
-        },
-        "band": {
-          "enum": [
-            "2.4",
-            "5",
-            "6",
-            "60"
-          ]
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 233
-        },
-        "freq_mhz": {
-          "type": "integer"
-        },
-        "width_mhz": {
-          "enum": [
-            20,
-            40,
-            80,
-            160,
-            320
-          ]
-        },
-        "signal_dbm": {
-          "$ref": "#/$defs/signal_dbm"
-        },
-        "security": {
-          "enum": [
-            "open",
-            "owe",
-            "wep",
-            "wpa",
-            "wpa2-personal",
-            "wpa2-enterprise",
-            "wpa3-personal",
-            "wpa3-enterprise",
-            "wpa2-wpa3-personal",
-            "unknown"
-          ]
-        },
-        "wps": {
-          "type": "boolean"
-        },
-        "vendor": {
-          "type": "string"
-        },
-        "standards": {
-          "type": "array",
-          "items": {
-            "enum": [
-              "a",
-              "b",
-              "g",
-              "n",
-              "ac",
-              "ax",
-              "be"
-            ]
-          }
-        },
-        "technique": {
-          "$ref": "#/$defs/technique"
-        }
-      }
-    },
-    "wifi_client": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "type",
-        "mac",
-        "random_mac",
-        "signal_dbm",
-        "technique"
-      ],
-      "properties": {
-        "v": {
-          "const": 1
-        },
-        "type": {
-          "const": "wifi_client"
-        },
-        "mac": {
-          "$ref": "#/$defs/mac"
-        },
-        "random_mac": {
-          "type": "boolean",
-          "description": "true if the MAC is locally administered (randomized)."
-        },
-        "bssid": {
-          "$ref": "#/$defs/mac"
-        },
-        "probed_ssids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "signal_dbm": {
-          "$ref": "#/$defs/signal_dbm"
-        },
-        "vendor": {
-          "type": "string"
-        },
-        "technique": {
-          "$ref": "#/$defs/technique"
-        }
-      }
-    },
-    "bt_device": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "type",
-        "address",
-        "address_type",
-        "kind",
-        "signal_dbm",
-        "technique"
-      ],
-      "properties": {
-        "v": {
-          "const": 1
-        },
-        "type": {
-          "const": "bt_device"
-        },
-        "address": {
-          "$ref": "#/$defs/mac"
-        },
-        "address_type": {
-          "enum": [
-            "public",
-            "random-static",
-            "random-private"
-          ]
-        },
-        "kind": {
-          "enum": [
-            "classic",
-            "le",
-            "dual"
-          ]
-        },
-        "name": {
-          "type": "string"
-        },
-        "class": {
-          "type": "string",
-          "description": "Classic device class, e.g. phone, computer, audio."
-        },
-        "appearance": {
-          "type": "string",
-          "description": "BLE appearance, e.g. watch, heart-rate-sensor."
-        },
-        "services": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Advertised or discovered service UUIDs or names."
-        },
-        "manufacturer": {
-          "type": "string",
-          "description": "Company from the manufacturer data company ID."
-        },
-        "tx_power_dbm": {
-          "type": "integer"
-        },
-        "signal_dbm": {
-          "$ref": "#/$defs/signal_dbm"
-        },
-        "connectable": {
-          "type": "boolean"
-        },
-        "technique": {
-          "$ref": "#/$defs/technique"
-        }
-      }
-    },
     "error": {
       "type": "object",
       "required": [
@@ -919,18 +688,6 @@
             6
           ],
           "description": "Process exit code."
-        },
-        "wifi_networks": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "wifi_clients": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "bt_devices": {
-          "type": "integer",
-          "minimum": 0
         }
       }
     }

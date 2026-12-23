@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "name": "command-not-available-probe",
+  "description": "A planned command says that it is not available yet.",
+  "args": [
+    "probe"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 6,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_UNSUPPORTED",
+        "message": "command probe is not available in this version",
+        "hint": "Run `bmap describe` to see which commands are available."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 6
+      }
+    ]
+  }
+}

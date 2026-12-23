@@ -1,6 +1,0 @@
-{"v":1,"type":"start","targets":0,"ports":0,"ts":"2026-12-17T10:00:00Z","techniques":["wifi-beacons","wifi-clients"],"args":["wifi","--technique","wifi-beacons,wifi-clients","--redact"]}
-{"v":1,"type":"wifi_network","bssid":"3c:84:6a:12:34:57","ssid":"Office","band":"5","channel":36,"freq_mhz":5180,"width_mhz":80,"signal_dbm":-48,"security":"wpa3-personal","wps":false,"vendor":"TP-Link","standards":["a","n","ac","ax"],"technique":"wifi-beacons"}
-{"v":1,"type":"wifi_network","bssid":"3c:84:6a:12:34:58","hidden":true,"band":"2.4","channel":6,"signal_dbm":-61,"security":"wpa2-enterprise","technique":"wifi-beacons"}
-{"v":1,"type":"wifi_network","bssid":"a0:63:91:00:11:22","ssid":"Guest","band":"2.4","channel":11,"signal_dbm":-70,"security":"open","wps":true,"technique":"wifi-beacons"}
-{"v":1,"type":"wifi_client","mac":"h:9f2c4e1a7b3d5c60","random_mac":true,"bssid":"3c:84:6a:12:34:57","probed_ssids":["Office","HomeNet"],"signal_dbm":-55,"technique":"wifi-clients"}
-{"v":1,"type":"summary","open":0,"closed":0,"filtered":0,"wifi_networks":3,"wifi_clients":1,"duration_ms":30000,"partial":false,"exit":0}
