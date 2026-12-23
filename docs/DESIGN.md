@@ -379,7 +379,7 @@ Still to do: check each module's effects (`needs { … }`) against section 8 aut
 | macos-arm64 | `macos-latest` | Built, all cases but the lab ones |
 | android-arm64 (Termux) | `ubuntu-latest` with the NDK | Built, not run |
 | macos-x86_64 | | Compiler 0.0.19 fails ("unsupported relocation with subtraction expression") |
-| windows-x86_64 | | No compiler binary yet |
+| windows-x86_64 | | Not tried: the first compiler with a Windows binary is 0.0.21, and bmap uses 0.0.19 |
 
 Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3 or Armv8.2.
 
@@ -402,5 +402,5 @@ There is no v0.5.0: it was wireless, which is now out of scope (section 6.6).
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.
-- Intel macOS and Windows builds, blocked on the compiler (section 11).
+- Intel macOS builds, blocked on the compiler, and Windows ones, which need a newer compiler than 0.0.19 (section 11).
 - TLS: is there a pure-Blood implementation, or do we parse only the ServerHello and certificate?
