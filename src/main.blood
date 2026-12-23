@@ -73,8 +73,9 @@ priv fn numbered(resolvers: [str]) -> Vec<str> needs { System } fails { Refusal 
 priv struct Named { name: str, ip: Ip, zone: str, number: u32 }
 
 /// Checks every target against the safety rules and turns it into addresses. Nothing is sent
-/// to a target here; hostnames go to the resolver.
-priv fn prepare(o: Options, resolvers: [str], c: Control) -> Prepared needs { System, std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+/// to a target here; hostnames go to the resolver, once it is known that pings, if `discovery`
+/// asks for them, are allowed.
+priv fn prepare(o: Options, resolvers: [str], discovery: Discovery, c: Control) -> Prepared needs { System, std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
     let tokens: Vec<str> = Vec.new()
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
@@ -107,6 +108,7 @@ priv fn prepare(o: Options, resolvers: [str], c: Control) -> Prepared needs { Sy
     let all: Vec<Span> = Vec.new()
     let labels: Vec<str> = Vec.new()
     let named: Vec<Named> = Vec.new()
+    let asked = false
     for i in 0..parsed.len() {
         let token = tokens[i].clone()
         match parsed[i] {
@@ -135,6 +137,10 @@ priv fn prepare(o: Options, resolvers: [str], c: Control) -> Prepared needs { Sy
                 // Once the budget is gone no more names are looked up, but the targets left are
                 // still checked against the scope.
                 if c.expired() { continue }
+                // The permission is the same for both IP versions, so one that is wanted is enough
+                // before the addresses are known.
+                if !asked && discovery is .Echo { check_echo(!o.ip4)? }
+                asked = true
                 let looked = try addresses(o, resolvers, host, c)
                 let found: Vec<Ip> = match looked {
                     .Ok(list) => list,
@@ -233,28 +239,25 @@ priv fn unresolved(host: str, why: str) -> Refusal {
     }
 }
 
-/// Refuses pings that cannot work before anything is sent.
-priv fn check_echo(hosts: Hosts) needs { System, std.sys.Net } fails { Refusal } {
-    for v6 in [false, true] {
-        if !hosts.has_family(v6) { continue }
-        let opened = try open_echo(v6)
-        match opened {
-            .Ok(fd) => std.sys.Net.close_quiet(move fd),
-            .Err(e) => {
-                if is_denied(e.code) {
-                    fail Refusal {
-                        code: "E_PRIVILEGE",
-                        message: "this system does not let this user send ICMP echo requests",
-                        hint: "Run as root, add the user's group to net.ipv4.ping_group_range, or use --discover tcp-connect:80,443.",
-                        technique: "icmp-echo",
-                    }
+/// Refuses pings over one IP version that cannot work. It sends nothing.
+priv fn check_echo(v6: bool) needs { System, std.sys.Net } fails { Refusal } {
+    let opened = try open_echo(v6)
+    match opened {
+        .Ok(fd) => std.sys.Net.close_quiet(move fd),
+        .Err(e) => {
+            if is_denied(e.code) {
+                fail Refusal {
+                    code: "E_PRIVILEGE",
+                    message: "this system does not let this user send ICMP echo requests",
+                    hint: "Run as root, add the user's group to net.ipv4.ping_group_range, or use --discover tcp-connect:80,443.",
+                    technique: "icmp-echo",
                 }
-                // Without IPv6 in the system, its hosts are unreachable, as with any technique.
-                if e.code != NO_FAMILY {
-                    fail Refusal { code: "E_INTERNAL", message: "opening an ICMP socket failed with system error ${e.code}", hint: "Use --discover tcp-connect:80,443, and report it as a bug.", technique: "icmp-echo" }
-                }
-            },
-        }
+            }
+            // Without IPv6 in the system, its hosts are unreachable, as with any technique.
+            if e.code != NO_FAMILY {
+                fail Refusal { code: "E_INTERNAL", message: "opening an ICMP socket failed with system error ${e.code}", hint: "Use --discover tcp-connect:80,443, and report it as a bug.", technique: "icmp-echo" }
+            }
+        },
     }
 }
 
@@ -276,8 +279,8 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net,
     if o.rdns && discovery.len() == 0 { fail usage("--rdns needs host discovery", "Names are part of the host event. Leave out --discover none.") }
     let c = Control.new(o, started)
     let resolvers = numbered(o.resolvers)?
-    let p = prepare(o, resolvers, c)?
-    if discovery is .Echo { check_echo(p.hosts)? }
+    let p = prepare(o, resolvers, discovery, c)?
+    if discovery is .Echo { for v6 in [false, true] { if p.hosts.has_family(v6) { check_echo(v6)? } } }
     let (host_size, local_size) = p.hosts.widest()
     check_sizes(choices, widths, o.ports, host_size, local_size)?
     let interrupted = "cannot watch for signals"

@@ -31,7 +31,7 @@ Every decision is checked against one question: *can an agent use it correctly o
 | `bmap techniques` | Techniques available on this platform with the current privileges, as JSON |
 | `bmap describe` | The CLI contract as JSON (its schema: `schema/v1/describe.schema.json`) |
 | `bmap schema [event]` | JSON Schema for the events: the content of `schema/v1/event.schema.json`, in one line to save tokens |
-| `bmap version` | `{"version":"…","commit":"…","schema":1,"platform":"…"}`. `commit` is `unknown` in builds made outside CI |
+| `bmap version` | `{"version":"…","commit":"…","schema":1,"platform":"…"}`. `commit` is the one that was built (in a pull request, GitHub's merge commit), and `unknown` in builds made outside CI |
 
 ### Main `scan` flags
 
@@ -42,8 +42,8 @@ This section describes the full design. `bmap describe` says what the installed 
 - `--technique` / `-t`: one or more port scan techniques (section 6.3). By default, the ports decide: `connect` for TCP and `udp` for UDP. When given, it must match them: UDP ports without `udp`, or the other way round, are `E_USAGE`.
 - `--discover`: host discovery techniques (section 6.1). Default: `arp` on the local segment when privileged, otherwise `tcp-connect:80,443`. `none` treats every host as up.
 - `--timeout` (default `1500ms`; a bare number is milliseconds), `--retries <n>` after a timeout (default 1), `--concurrency <n>` (default 200, at most 240: each connection holds one of the runtime's threads), `--rate <probes per second>` (default 1000).
-- IPv6 works wherever IPv4 does: targets, `--exclude`, `--scope`, `BMAP_SCOPE`, `--resolver`, `--rdns`, discovery, scans and payloads. Networks are `2001:db8::/120` and ranges `2001:db8::1-2001:db8::2f`, or `2001:db8::1-2f`, where the end is the last group, in hexadecimal. A network with more than 16777216 addresses, such as a `/64`, is refused with `E_TARGET`, because it cannot be tried address by address.
-- A link-local address (`fe80::/10`) needs its zone, the interface it is on: `fe80::1%eth0`, `fe80::%eth0/120`. The zone stays in `host` and `ip`. A rule without a zone covers every one, and a zone in any other address is refused.
+- IPv6 works wherever IPv4 does: targets, `--exclude`, `--scope`, `BMAP_SCOPE`, `--resolver`, `--rdns`, discovery, scans and payloads. Networks are `2001:db8::/120` and ranges `2001:db8::1-2001:db8::2f`, or `2001:db8::1-2f`, where the end is the last group: one to four hexadecimal digits, and nothing else. A network with more than 16777216 addresses, such as a `/64`, is refused with `E_TARGET`, because it cannot be tried address by address.
+- A link-local address (`fe80::/10`) needs its zone, the interface it is on: `fe80::1%eth0`, `fe80::%eth0/120`. The zone stays in `host` and `ip`. A rule without a zone covers every one, and a zone in any other address is refused, also in `--resolver`.
 - `--exclude <targets>`, `--exclude-ports <ports>`. Addresses are compared by value: any spelling of an IPv6 address matches, also when DNS gave it, and an IPv4-mapped one (`::ffff:10.0.0.1`) is that IPv4 host.
 - `--profile polite|normal|fast`: speed by name. It only sets defaults: `--rate`, `--concurrency` and `--timeout` override it wherever they are written.
 - `--seed <n>`: shuffles hosts and ports, always the same way for the same seed. Without it they go in natural order. Either way this is the order in which probes are handed to the workers. With more than one worker, neither the order in which packets leave nor the order of the events is promised: compare runs by host, port and protocol, not by line.
@@ -136,7 +136,7 @@ The **Priv.** column says whether raw packets are needed (root or `CAP_NET_RAW` 
 | `sctp-init:<ports>` | SCTP INIT ping | Yes |
 | `ip-proto` | IP packets with different protocol numbers; any reply means the host is up | Yes |
 
-\* `icmp-echo` uses the datagram ICMP sockets that macOS gives to everyone, and Linux to the groups in `net.ipv4.ping_group_range` (every group in most distributions). Outside that range it needs root or `CAP_NET_RAW`, and without them bmap refuses with `E_PRIVILEGE` before sending anything: it never falls back to another technique. It does not need libpcap, and it does not run the `ping` of the system, whose options and output differ between platforms. `tcp-connect` is still the default, because many hosts drop pings. A future Windows build needs its own function here (`IcmpSendEcho2`).
+\* `icmp-echo` uses the datagram ICMP sockets that macOS gives to everyone, and Linux to the groups in `net.ipv4.ping_group_range` (every group in most distributions). Outside that range it needs root or `CAP_NET_RAW`, and without them bmap refuses with `E_PRIVILEGE` before sending anything, DNS queries included: it never falls back to another technique. It does not need libpcap, and it does not run the `ping` of the system, whose options and output differ between platforms. `tcp-connect` is still the default, because many hosts drop pings. A future Windows build needs its own function here (`IcmpSendEcho2`).
 
 `tcp-connect` takes TCP ports only; a `U:` or `S:` one is refused. The events name the ports in order, with runs as ranges (`tcp-connect:80,443,8000-8100`), however `--discover` was written.
 

@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "name": "exclude-ipv6-short-range-is-one-group",
+  "description": "--exclude refuses a short IPv6 range that ends in two groups, as a target does.",
+  "args": [
+    "scan",
+    "2001:db8::1",
+    "--exclude",
+    "2001:db8::1-1:2"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 2,
+    "events": [
+      {
+        "v": 1,
+        "type": "error",
+        "code": "E_TARGET",
+        "message": "invalid target 2001:db8::1-1:2: not an IPv6 range",
+        "hint": "Use an IP, a CIDR such as 10.0.0.0/24, a range such as 10.0.0.1-20, or a hostname."
+      },
+      {
+        "v": 1,
+        "type": "summary",
+        "open": 0,
+        "closed": 0,
+        "filtered": 0,
+        "duration_ms": 0,
+        "partial": false,
+        "exit": 2
+      }
+    ]
+  }
+}

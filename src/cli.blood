@@ -205,7 +205,12 @@ pub fn parse_resolver(value: str) -> str fails { Refusal } {
         if close > mark {
             let bare = parse_resolver("${value[0..mark]}${value[close..value.len()]}")?
             let end = try { bare.find("]")? } catch { NotFound { .. } => 0 }
-            if end > 0 && close > mark + 1 { return "${bare[0..end]}${value[mark..close]}${bare[end..bare.len()]}" }
+            if end > 0 && is_zone(value[mark + 1..close]) {
+                let ip = parse_ip(bare[1..end])
+                let local = if ip is .Some(a) { link_local().has(a) } else { false }
+                if !local { fail usage("--resolver $value: only link-local addresses (fe80::/10) take a zone", "Leave out the % and the zone after it.") }
+                return "${bare[0..end]}${value[mark..close]}${bare[end..bare.len()]}"
+            }
         }
     }
     let plain = try std.sys.SocketAddr.parse_ip(value, 53)

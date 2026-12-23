@@ -62,6 +62,15 @@ pub fn is_digits(s: str) -> bool {
     true
 }
 
+/// One group of an IPv6 address: one to four hexadecimal digits.
+priv fn is_group(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) { return false }
+    }
+    s.len() > 0 && s.len() <= 4
+}
+
 /// Four decimal octets, no leading zeros (`010` is octal in some tools and decimal in others).
 priv fn parse_v4(s: str) -> Option<u64> {
     let bits: u64 = 0
@@ -123,7 +132,7 @@ pub fn parse_end(lo: Ip, end: str) -> Option<Ip> {
         let n = std.num.parse_u64(end) ?? 256
         return if n > 255 { .None } else { .Some(v4_ip(lo.lo / 256 * 256 + n)) }
     }
-    if end.len() == 0 || end.len() > 4 { return .None }
+    if !is_group(end) { return .None }
     let .Some(w) = parse_v6("::$end") else { return .None }
     .Some(Ip { v6: true, hi: lo.hi, lo: lo.lo / 65536 * 65536 + w.1 })
 }
