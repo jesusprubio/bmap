@@ -5,7 +5,7 @@ pub const TECHNIQUES_HINT: str = "Run `bmap techniques` to see what this version
 /// Port scan techniques of the design (docs/DESIGN.md section 6.3).
 pub fn scan_techniques() -> Vec<str> {
     [
-        "connect", "udp", "syn", "ack", "fin", "null", "xmas", "maimon", "window", "idle",
+        "connect", "udp", "syn", "ack", "fin", "null", "xmas", "maimon", "window",
         "ip-proto", "sctp-init", "sctp-cookie-echo",
     ]
 }

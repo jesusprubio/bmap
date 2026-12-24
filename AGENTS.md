@@ -10,6 +10,7 @@ The README above says what bmap is, what works and how to build it. This file on
 - bmap maps IP networks only, from ARP to the application layer. Do not add Wi-Fi or Bluetooth: section 6.6 of the design says what is out of scope and why.
 - Do not add an MCP server or any other wrapper around the CLI.
 - Never add attacks, exploits, credential guessing, cracking, deauthentication, injection, pairing, or vulnerability checks.
+- bmap has no intrusive mode, and it will not have one. Never add an `--intrusive` flag, the idle (zombie) scan, extension or path enumeration, DNS zone transfers, or TLS cipher suite enumeration. Other tools do that; section 6.6 of the design lists them.
 - Built-in payloads and signatures are written from public specifications (RFCs, protocol documents), with the reference in each entry. Never copy, translate or derive from other scanners' databases.
 - Every change in behaviour comes with new or updated literal cases in `tests/cases/` in the same pull request. Never delete or loosen a case to make a change pass without explaining why.
 - What a version cannot do is refused with `E_UNSUPPORTED`. Never accept a flag and ignore it, and never replace a technique by another one.

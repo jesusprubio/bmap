@@ -51,8 +51,7 @@
       "name": "probe",
       "args": "<host:port>",
       "description": "Detailed fingerprint of one port.",
-      "available": false,
-      "since": "0.3.0"
+      "available": false
     }
   ],
   "targets": "IPv4 or IPv6 address, CIDR (10.0.0.0/24, 2001:db8::/120), range (10.0.0.1-20, 10.0.0.1-10.0.0.20, 2001:db8::1-2f, with the end in hexadecimal for IPv6) or hostname. A link-local address needs its interface: fe80::1%eth0, or fe80::%eth0/120. `-` reads targets from standard input.",
@@ -288,7 +287,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "Half-open TCP scan."
     },
     {
@@ -296,7 +294,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "Maps firewall rules."
     },
     {
@@ -304,7 +301,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "FIN segment."
     },
     {
@@ -312,7 +308,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "Segment without flags."
     },
     {
@@ -320,7 +315,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "FIN, PSH and URG."
     },
     {
@@ -328,7 +322,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "FIN and ACK."
     },
     {
@@ -336,7 +329,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "ACK scan that reads the TCP window."
     },
     {
@@ -344,23 +336,13 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "Which IP protocols the host supports."
-    },
-    {
-      "name": "idle",
-      "kind": "port-scan",
-      "privileged": true,
-      "available": false,
-      "since": "0.6.0",
-      "description": "Infers the state through a third host."
     },
     {
       "name": "sctp-init",
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.6.0",
       "description": "SCTP INIT."
     },
     {
@@ -368,7 +350,6 @@
       "kind": "port-scan",
       "privileged": true,
       "available": false,
-      "since": "0.6.0",
       "description": "SCTP COOKIE ECHO."
     },
     {
@@ -384,7 +365,6 @@
       "kind": "discovery",
       "privileged": false,
       "available": false,
-      "since": "0.3.0",
       "description": "Reads the neighbour table of the system."
     },
     {
@@ -392,7 +372,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "ARP requests on the local segment."
     },
     {
@@ -400,7 +379,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "IPv6 neighbour solicitation."
     },
     {
@@ -416,7 +394,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "ICMP timestamp request."
     },
     {
@@ -424,7 +401,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "ICMP address mask request."
     },
     {
@@ -432,7 +408,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "TCP SYN to a few ports."
     },
     {
@@ -440,7 +415,6 @@
       "kind": "discovery",
       "privileged": true,
       "available": false,
-      "since": "0.4.0",
       "description": "TCP ACK to a few ports."
     }
   ]

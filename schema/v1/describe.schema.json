@@ -64,10 +64,6 @@
           },
           "available": {
             "type": "boolean"
-          },
-          "since": {
-            "type": "string",
-            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
           }
         }
       }
@@ -183,7 +179,6 @@
           "kind",
           "privileged",
           "available",
-          "since",
           "description"
         ],
         "additionalProperties": false,
@@ -206,11 +201,29 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "description": "The version that added it. Only in available techniques: what is planned has no promised version."
           },
           "description": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "if": {
+          "properties": {
+            "available": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "since"
+          ]
+        },
+        "else": {
+          "properties": {
+            "since": false
           }
         }
       }

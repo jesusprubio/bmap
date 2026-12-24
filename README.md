@@ -1,10 +1,10 @@
 # bmap
 
-**The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks, from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…). It maps; it never attacks.
+**The first network mapper built for (and by) AI agents.** The goal is one tool for IP networks, from ARP to the application layer (TCP, UDP, SCTP, HTTP, SIP, DNS…). It maps; it never attacks, and it has no intrusive mode.
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.2.3.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Application probes, AI discovery and raw packets are planned: see the [roadmap](docs/DESIGN.md#12-roadmap). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.4.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Planned: application probes, AI discovery, local discovery (mDNS, SSDP…), and raw packets (ARP, NDP, SYN…). See the [issues](https://github.com/jesusprubio/bmap/issues). Blood is pre-alpha, and so is bmap.
 
 ## Install
 
@@ -73,7 +73,7 @@ bmap turns this around:
 | Tokens | Very verbose | Compact output, `--fields` to project fields, summary at the end |
 | Safety | Anything goes | Explicit scope, safe defaults, built-in rate limiting |
 | Streaming | Results at the end | Each open port is emitted as it is found |
-| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | One tool and one output format for all of them. Today: TCP connect, UDP and ICMP echo. Planned: application protocols, mDNS, ARP, NDP, raw TCP (SYN, FIN/NULL/Xmas, ACK…) and SCTP |
+| Coverage | One tool per layer (port scanners, ARP scanners, SIP scanners) | One tool and one output format for every layer. The status above says which ones work today |
 | UDP probes | Fixed probe lists | The agent chooses what to send per port (`--payload U:5060=builtin:sip-options`, `hex:`, `text:` with placeholders), from an MIT library written from the RFCs (`bmap payloads`) |
 | Explainable results | Flags to learn | Every result says which `technique` produced it and the `reason` for its state |
 | AI on the network | Not detected | Planned: `--detect agents` finds MCP servers, A2A agents, Ollama/vLLM/OpenAI-compatible APIs, and vector DBs, and flags the ones without auth |
@@ -92,7 +92,7 @@ Nothing needs root today, except pings (`--discover icmp-echo`) on the few Linux
 
 ## Built by agents
 
-bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`AGENTS.md`](AGENTS.md). Changes are accepted by a fail-closed gate, not by trust: behaviour is pinned down by literal test cases (plain JSON: arguments in, exact output expected), every error and exit code must be covered, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
+bmap is written by AI coding agents, with a human deciding the direction and reviewing every change. The rules they follow live in [`AGENTS.md`](AGENTS.md). Changes are accepted by a fail-closed gate, not by trust: literal test cases pin down the behaviour, and anything the gate cannot verify is rejected. See [How changes are accepted](docs/DESIGN.md#10-how-changes-are-accepted-fail-closed).
 
 ## Tests
 

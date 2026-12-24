@@ -1,0 +1,174 @@
+{
+  "v": 1,
+  "name": "techniques-document",
+  "description": "Only available techniques say since which version; the planned ones promise none.",
+  "args": [
+    "techniques"
+  ],
+  "requires": [
+    "no-network"
+  ],
+  "expect": {
+    "exit": 0,
+    "json": {
+      "v": 1,
+      "platform": "any",
+      "techniques": [
+        {
+          "name": "connect",
+          "kind": "port-scan",
+          "privileged": false,
+          "available": true,
+          "since": "0.1.0",
+          "description": "Full TCP connect()."
+        },
+        {
+          "name": "udp",
+          "kind": "port-scan",
+          "privileged": false,
+          "available": true,
+          "since": "0.2.0",
+          "description": "UDP datagram with a payload. An answer is open, ICMP port unreachable is closed, and silence is open|filtered."
+        },
+        {
+          "name": "syn",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "Half-open TCP scan."
+        },
+        {
+          "name": "ack",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "Maps firewall rules."
+        },
+        {
+          "name": "fin",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "FIN segment."
+        },
+        {
+          "name": "null",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "Segment without flags."
+        },
+        {
+          "name": "xmas",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "FIN, PSH and URG."
+        },
+        {
+          "name": "maimon",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "FIN and ACK."
+        },
+        {
+          "name": "window",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "ACK scan that reads the TCP window."
+        },
+        {
+          "name": "ip-proto",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "Which IP protocols the host supports."
+        },
+        {
+          "name": "sctp-init",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "SCTP INIT."
+        },
+        {
+          "name": "sctp-cookie-echo",
+          "kind": "port-scan",
+          "privileged": true,
+          "available": false,
+          "description": "SCTP COOKIE ECHO."
+        },
+        {
+          "name": "tcp-connect",
+          "kind": "discovery",
+          "privileged": false,
+          "available": true,
+          "since": "0.1.0",
+          "description": "A connection accepted or refused means the host is up."
+        },
+        {
+          "name": "arp-cache",
+          "kind": "discovery",
+          "privileged": false,
+          "available": false,
+          "description": "Reads the neighbour table of the system."
+        },
+        {
+          "name": "arp",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "ARP requests on the local segment."
+        },
+        {
+          "name": "ndp",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "IPv6 neighbour solicitation."
+        },
+        {
+          "name": "icmp-echo",
+          "kind": "discovery",
+          "privileged": false,
+          "available": true,
+          "since": "0.2.2",
+          "description": "ICMP echo request (ping), over IPv4 and IPv6. No root on macOS; on Linux, the group must be in net.ipv4.ping_group_range, or run as root."
+        },
+        {
+          "name": "icmp-timestamp",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "ICMP timestamp request."
+        },
+        {
+          "name": "icmp-netmask",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "ICMP address mask request."
+        },
+        {
+          "name": "tcp-syn",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "TCP SYN to a few ports."
+        },
+        {
+          "name": "tcp-ack",
+          "kind": "discovery",
+          "privileged": true,
+          "available": false,
+          "description": "TCP ACK to a few ports."
+        }
+      ]
+    },
+    "ignore": [
+      "platform"
+    ]
+  }
+}
