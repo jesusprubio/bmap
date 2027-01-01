@@ -312,7 +312,7 @@ src/
   payload.blood     --payload, and which payload each port gets  no effects
   engine.blood      Probes, rate, retries, budget                needs { Net, Clock }
   icmp.blood        ICMP echo packets                            no effects
-  system.blood      The three C functions that bmap declares     needs { System }
+  system.blood      The three C functions, and ICMP sockets      needs { System, Libc }
   order.blood       Shuffled order without a list (--seed)       no effects
   dns.blood         DNS client for --resolver and --rdns         needs { Net, Clock }
   scan.blood        Discovery and port scan workers, summary     needs { Net, Clock, Stdio, Signals, Tasks }
@@ -327,7 +327,7 @@ src/
 
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery).
 
-bmap declares three C functions, for what the standard library does not offer: `socket()` for ICMP, `if_nametoindex()` for IPv6 zones, and `getsockname()` for `{lhost}`. They live in `src/system.blood` as the service `System`, so every function that can reach it says so, and the gate rejects any other. There are no C files and no `unsafe`.
+bmap declares three C functions, for what the standard library does not offer: `socket()` for ICMP, `if_nametoindex()` for IPv6 zones, and `getsockname()` for `{lhost}`. They live in `src/system.blood` as the service `System`, so every function that can reach it says so, and the gate rejects any other. Owning the ICMP socket that C returns needs `std.os.Libc`, which can also open files, so only the layer `Echo.Live` in that file holds it: the rest of the code asks for the service `Echo`, and the gate rejects `Libc` anywhere else but in the `provide` of `main`. There are no C files and no `unsafe`.
 
 Blood's effect system makes the capabilities auditable: `report.blood` cannot open sockets, and `package.blood` does not grant filesystem access to any module.
 
@@ -382,8 +382,8 @@ The rules for agents are in `AGENTS.md`.
 | linux-x86_64 (static, musl) | `ubuntu-latest` | Built, all cases, integration tests |
 | linux-arm64 (static, musl) | `ubuntu-24.04-arm` | Built, all cases |
 | macos-arm64 | `macos-latest` | Built, all cases but the lab ones |
+| macos-x86_64 | `macos-latest` (arm64) with Rosetta | Built, all cases but the lab ones. Needs compiler 0.0.30: 0.0.19 and 0.0.21 could not build it |
 | android-arm64 (Termux) | `ubuntu-latest` with the NDK | Built, not run |
-| macos-x86_64 | | Compiler 0.0.21 fails, as 0.0.19 did ("unsupported relocation with subtraction expression"), even with an empty program ([blood#179](https://github.com/anomalyco/blood/issues/179)) |
 | windows-x86_64 | | Not built yet. Tried once with 0.0.21, see below |
 
 Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3 or Armv8.2.
@@ -392,7 +392,7 @@ Binaries are built with `BLOOD_CPU=generic`, because the default needs x86-64-v3
 
 ## 12. Open questions
 
-- **Raw sockets and packet capture** (main risk of the raw-packet techniques): the standard library still has stream and datagram sockets only in 0.0.21 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So on Linux they do not depend on Blood. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
+- **Raw sockets and packet capture** (main risk of the raw-packet techniques): the standard library still has stream and datagram sockets only in 0.0.30 ([blood#1848](https://github.com/anomalyco/blood/issues/1848) asks for ICMP and raw ones). They can be reached by declaring the C functions, as bmap does for `icmp-echo`: on Linux, as root, a test program opened a raw IP socket, and captured from `lo` with `AF_PACKET`, `bind()` and `recv()`. So on Linux they do not depend on Blood. Still open: BPF on macOS and something like Npcap on Windows, neither of them tried.
 - `IP_RECVERR` to read the ICMP errors that Linux does not report to a connected socket.
 - Adaptive timeouts from the measured round trip, which `--profile` only approximates.
 - Concurrency: `connect` holds a thread, and the pool has about 254. `std.sys.Poll` with non-blocking connects would allow thousands of probes in flight.

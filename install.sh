@@ -36,6 +36,7 @@ main() {
             "Linux x86_64") name=linux-x86_64 ;;
             "Linux aarch64") name=linux-arm64 ;;
             "Darwin arm64") name=macos-arm64 ;;
+            "Darwin x86_64") name=macos-x86_64 ;;
             *) die "no binary for $(uname -s) $(uname -m)" ;;
         esac
         [ -n "$dir" ] || dir=$HOME/.local/bin

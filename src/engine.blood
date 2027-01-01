@@ -301,7 +301,7 @@ pub fn probe_udp(c: Control, h: Host, port: u16, payload: Payload) -> (Outcome, 
 }
 
 /// Pings one host, again after a timeout up to `--retries` times. `Filtered` means silence.
-pub fn ping(c: Control, h: Host) -> Outcome needs { System, std.sys.Net, std.sys.Clock } {
+pub fn ping(c: Control, h: Host) -> Outcome needs { Echo, std.sys.Net, std.sys.Clock } {
     let addr = h.at.socket(h.zone, 0)
     let tries: u64 = 0
     let starved: u64 = 0
@@ -310,7 +310,7 @@ pub fn ping(c: Control, h: Host) -> Outcome needs { System, std.sys.Net, std.sys
         let ms = c.allowed_ms(c.timeout_ms)
         if ms == 0 { return Outcome.Stopped }
         let t0 = std.sys.Clock.now()
-        let opened = try open_echo(h.at.v6)
+        let opened = try Echo.open(h.at.v6)
         let code: i32 = match opened {
             .Err(e) => e.code,
             .Ok(fd) => {

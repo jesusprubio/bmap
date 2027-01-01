@@ -75,7 +75,7 @@ priv struct Named { name: str, ip: Ip, zone: str, number: u32 }
 /// Checks every target against the safety rules and turns it into addresses. Nothing is sent
 /// to a target here; hostnames go to the resolver, once it is known that pings, if `discovery`
 /// asks for them, are allowed.
-priv fn prepare(o: Options, resolvers: [str], discovery: Discovery, c: Control) -> Prepared needs { System, std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
+priv fn prepare(o: Options, resolvers: [str], discovery: Discovery, c: Control) -> Prepared needs { Echo, System, std.sys.Net, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Stdio } fails { Refusal } {
     let tokens: Vec<str> = Vec.new()
     for t in o.operands {
         if t == "-" { for s in stdin_targets()? { tokens.push(s.clone()) } } else { tokens.push(t.clone()) }
@@ -240,8 +240,8 @@ priv fn unresolved(host: str, why: str) -> Refusal {
 }
 
 /// Refuses pings over one IP version that cannot work. It sends nothing.
-priv fn check_echo(v6: bool) needs { System, std.sys.Net } fails { Refusal } {
-    let opened = try open_echo(v6)
+priv fn check_echo(v6: bool) needs { Echo, std.sys.Net } fails { Refusal } {
+    let opened = try Echo.open(v6)
     match opened {
         .Ok(fd) => std.sys.Net.close_quiet(move fd),
         .Err(e) => {
@@ -262,7 +262,7 @@ priv fn check_echo(v6: bool) needs { System, std.sys.Net } fails { Refusal } {
 }
 
 /// `scan` and `discover`.
-priv fn scan_command(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn scan_command(o: Options, r: Reporter) -> u8 needs { Echo, System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     let started = std.sys.Clock.now()
     let ports = parse_ports(o.ports, o.exclude_ports)?
     check_scan_techniques(o.techniques, ports)?
@@ -304,7 +304,7 @@ priv fn scan_command(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net,
     code
 }
 
-priv fn run(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
+priv fn run(o: Options, r: Reporter) -> u8 needs { Echo, System, std.sys.Net, std.sys.Dns, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { Refusal } {
     if o.command == "scan" || o.command == "discover" { return scan_command(o, r)? }
     if o.command == "probe" {
         fail unsupported("", "command ${o.command} is not available in this version", "Run `bmap describe` to see which commands are available.")
@@ -314,7 +314,7 @@ priv fn run(o: Options, r: Reporter) -> u8 needs { System, std.sys.Net, std.sys.
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Signals } {
-    provide { std.tasks.PoolTasks, System } {
+    provide { std.tasks.PoolTasks, System, std.os.Libc, Echo.Live } {
         let args = std.os.args()
         // Options that shape the output are known even when the rest of the line is wrong.
         let r = Reporter { human: args.contains("--human"), fields: Vec.new() }
