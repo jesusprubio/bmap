@@ -77,7 +77,7 @@ priv fn supervise(c: Control, active: std.sync.Atomic<u64>, w: std.sys.SignalWat
 
 /// Finds which hosts are up. An accepted or a refused connection both prove that something
 /// answers, and so does the answer to a ping.
-priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter, hosts: Hosts, how: Discovery, state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { System, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn discover_worker(c: Control, order: Order, resolvers: [str], r: Reporter, hosts: Hosts, how: Discovery, state: [std.sync.Atomic<u8>], left: [std.sync.Atomic<u32>], show_down: bool, technique: str, next: std.sync.Atomic<u64>, out: std.sync.Mutex<Tally>) needs { Echo, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let total = hosts.total * how.len()
     while !c.stopped() {
         let i = next.fetch_add(1, std.sync.Ordering.Relaxed)
@@ -170,7 +170,7 @@ priv fn scan_worker(c: Control, order: Order, r: Reporter, hosts: Hosts, ups: [u
 }
 
 /// Runs discovery and the port scan, and returns the exit code.
-pub fn run_scan(c: Control, o: Options, resolvers: [str], hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: Discovery, resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { System, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
+pub fn run_scan(c: Control, o: Options, resolvers: [str], hosts: Hosts, ports: PortSet, payloads: Payloads, discovery: Discovery, resolve_errors: u64, r: Reporter, w: std.sys.SignalWatcher, started: u64) -> u8 needs { Echo, System, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
     let state: Vec<std.sync.Atomic<u8>> = Vec.new()
     for _i in 0..hosts.total { state.push(std.sync.Atomic.new(HOST_SILENT)) }
     let out = std.sync.Mutex.new(Tally { open: 0, closed: 0, filtered: 0, silent: 0, failed: 0, unsettled: Vec.new() })

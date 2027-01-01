@@ -8,9 +8,9 @@ permissions:
   contents: read
 
 env:
-  BLOOD_VERSION: "0.0.21"
-  # The v0.0.21 tag, so that the installer cannot change under us.
-  BLOOD_COMMIT: 37743b769c9addf5c6ed0357caede6d6e8979992
+  BLOOD_VERSION: "0.0.30"
+  # The v0.0.30 tag, so that the installer cannot change under us.
+  BLOOD_COMMIT: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
   # Run on CPUs older than x86-64-v3 and Armv8.2 too.
   BLOOD_CPU: generic
 
@@ -31,6 +31,8 @@ jobs:
           - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, cases: lab }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, cases: lab }
           - { name: macos-arm64, runner: macos-latest, target: aarch64-apple-darwin, cases: plain }
+          # Blood has no compiler for Intel Macs, so an arm64 one builds it and Rosetta runs it.
+          - { name: macos-x86_64, runner: macos-latest, target: x86_64-apple-darwin, cases: plain, under: arch -x86_64 }
           # Built only: no runner can execute it.
           - { name: android-arm64, runner: ubuntu-latest, target: aarch64-linux-android28, cases: none }
     steps:
@@ -56,6 +58,9 @@ jobs:
           python scripts/embed.py --commit "$(git rev-parse HEAD)"
           mkdir -p dist
           ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-}" blood build --release --target "${{ matrix.target }}" -o dist/bmap
+      - name: Install Rosetta
+        if: matrix.name == 'macos-x86_64'
+        run: softwareupdate --install-rosetta --agree-to-license
       - name: Literal cases
         if: matrix.cases == 'plain'
         run: python scripts/run_cases.py dist/bmap | tee cases.ndjson
@@ -72,7 +77,7 @@ jobs:
         run: |
           mkdir from && cp bmap-*.tar.gz from/
           (cd from && shasum -a 256 bmap-*.tar.gz > SHA256SUMS)
-          BMAP_INSTALL_DIR="$RUNNER_TEMP/bin" sh -s -- --from from < install.sh
+          BMAP_INSTALL_DIR="$RUNNER_TEMP/bin" ${{ matrix.under }} sh -s -- --from from < install.sh
           "$RUNNER_TEMP/bin/bmap" version | tee version.json
           grep -qF "\"commit\":\"$(git rev-parse HEAD)\"" version.json
       - uses: actions/upload-artifact@v4
@@ -111,7 +116,7 @@ jobs:
         run: |
           cp install.sh release/
           cd release
-          test "$(ls bmap-*.tar.gz | wc -l)" = 4
+          test "$(ls bmap-*.tar.gz | wc -l)" = 5
           sha256sum bmap-*.tar.gz install.sh | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:

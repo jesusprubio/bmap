@@ -16,19 +16,27 @@ priv const PROTOCOL_ICMP: i32 = 1
 priv const PROTOCOL_ICMPV6: i32 = 58
 priv const KIND_RAW: i32 = 3
 
-/// A socket for pings. macOS gives everyone a datagram socket that can only ping, and so does
-/// Linux to the groups in `net.ipv4.ping_group_range`, which covers IPv6 too. Out of that range,
-/// Linux still gives a raw one to root, or with CAP_NET_RAW. The packets are the same.
-pub fn open_echo(v6: bool) -> std.os.Fd needs { System } fails { std.os.Errno } {
-    let domain = if v6 { std.os.AF_INET6 } else { std.os.AF_INET }
-    let protocol = if v6 { PROTOCOL_ICMPV6 } else { PROTOCOL_ICMP }
-    let first = try System.socket(domain, std.os.SOCK_DGRAM, protocol)
-    match first {
-        .Ok(raw) => std.os.from_raw(raw),
-        .Err(e) => {
-            if !is_denied(e.code) { fail e }
-            std.os.from_raw(System.socket(domain, KIND_RAW, protocol)?)
-        },
+/// Opens sockets for pings. It is a service so that its callers hold this and nothing else: owning
+/// a descriptor that C returned needs `std.os.Libc`, which can also open files.
+pub shareable service Echo {
+    fn open(v6: bool) -> std.os.Fd fails { std.os.Errno }
+}
+
+/// macOS gives everyone a datagram socket that can only ping, and so does Linux to the groups in
+/// `net.ipv4.ping_group_range`, which covers IPv6 too. Out of that range, Linux still gives a raw
+/// one to root, or with CAP_NET_RAW. The packets are the same.
+pub layer Echo.Live: Echo needs { System, std.os.Libc } {
+    fn open(v6: bool) -> std.os.Fd fails { std.os.Errno } {
+        let domain = if v6 { std.os.AF_INET6 } else { std.os.AF_INET }
+        let protocol = if v6 { PROTOCOL_ICMPV6 } else { PROTOCOL_ICMP }
+        let first = try System.socket(domain, std.os.SOCK_DGRAM, protocol)
+        match first {
+            .Ok(raw) => std.os.from_raw(raw),
+            .Err(e) => {
+                if !is_denied(e.code) { fail e }
+                std.os.from_raw(System.socket(domain, KIND_RAW, protocol)?)
+            },
+        }
     }
 }
 

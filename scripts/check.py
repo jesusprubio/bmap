@@ -23,7 +23,7 @@ warning. It checks:
    (every flag has a description), and data/describe.json lists exactly
    the flags, commands, exit codes and error codes that the code and the
    schema have. Every flag is used by at least one case. The only C functions are
-   the three in src/system.blood.
+   the three in src/system.blood, the only file that uses std.os.Libc.
 
 scripts/run_cases.py runs the cases against a real binary.
 """
@@ -277,6 +277,14 @@ if re.findall(r"\bffi\b.*", package) != ['ffi: Ffi { symbols: ["getsockname", "i
 for path in sorted((ROOT / "src").rglob("*.blood")):
     if path.name != "system.blood" and re.search(r"^\s*[a-z ]*\bextern\b", path.read_text(), re.M):
         fail(rel(path), "C functions are declared only in src/system.blood")
+# Libc can open files, so main only provides it, for the layer Echo.Live.
+LIBC_PROVIDE = "    provide { std.tasks.PoolTasks, System, std.os.Libc, Echo.Live } {"
+for path in sorted((ROOT / "src").rglob("*.blood")):
+    if path.name in ("system.blood", "generated.blood"):
+        continue
+    lines = [line for line in path.read_text().splitlines() if re.search(r"\bLibc\b", line)]
+    if lines != ([LIBC_PROVIDE] if path.name == "main.blood" else []):
+        fail(rel(path), "std.os.Libc is used only in src/system.blood, and provided once in main")
 if failures == before:
     ok(f"contract ({len(contract['flags'])} flags, {len(contract['commands'])} commands)")
 
