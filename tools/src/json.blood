@@ -60,6 +60,14 @@ pub fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
     a == b
 }
 
+/// A number without the zeros that say nothing: 0.90 is 0.9, but 1.0 stays apart from 1.
+priv fn plain_number(text: str) -> str {
+    if !text.contains(".") || text.contains("e") || text.contains("E") { return text.clone() }
+    let end = text.len()
+    while text.byte(end - 1) == 48 && text.byte(end - 2) != 46 { end -= 1 }
+    text[0..end].clone()
+}
+
 /// JSON text with the members in alphabetical order, to compare and to print.
 pub fn canonical(v: std.json.Value) -> str {
     if v.is_array() {
@@ -76,5 +84,5 @@ pub fn canonical(v: std.json.Value) -> str {
         }
         return "{${std.text.join(parts, ",")}}"
     }
-    v.encode()
+    if v.is_number() { plain_number(v.encode()) } else { v.encode() }
 }

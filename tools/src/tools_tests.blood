@@ -58,6 +58,10 @@ test "the order of members does not count, and repeated events do" {
     assert without(["a"], ["b", "a"]).is_empty()
 }
 
+test "the same number written in two ways" {
+    assert canonical(json("[0.90,0.9,1.0,1.00,1,100,0.05,1.5e10]")) == "[0.9,0.9,1.0,1.0,1,100,0.05,1.5e10]"
+}
+
 test "ignored fields" {
     let event = json(r##"{"ts":"x","s":{"v":1,"w":2}}"##)
     assert masked(event, ["ts", "s.v", "absent"]) == r##"{"s":{"v":"*","w":2},"ts":"*"}"##
