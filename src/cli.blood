@@ -78,7 +78,7 @@ pub fn commands() -> Vec<str> {
     ["scan", "discover", "probe", "payloads", "techniques", "describe", "schema", "version"]
 }
 
-/// Every flag the parser accepts. `scripts/check.py` compares this list with
+/// Every flag the parser accepts. `bmap-tools check` compares this list with
 /// `data/describe.json`, so the two cannot drift.
 pub fn flags() -> Vec<str> {
     [

@@ -1,0 +1,118 @@
+namespace tools
+
+/// The services that the runner starts for a case: the `listen` of its file.
+pub struct Service {
+    at: std.sys.SocketAddr,
+    udp: bool,
+    /// TCP: what it says when a client connects.
+    banner: str,
+    /// UDP: what it answers, if it answers at all.
+    reply: Option<str>,
+    only_hex: Option<str>,
+    only_prefix: str,
+    ignore_first: u64,
+    receives: Option<u64>,
+}
+
+pub fn services(c: std.json.Value) -> Vec<Service> fails { Broken } {
+    let out: Vec<Service> = Vec.new()
+    for s in items_of(c, "listen") {
+        let host = if has(s, "host") { text_of(s, "host") } else { "127.0.0.1" }
+        let port = (number_of(s, "port") ?? 0).to_u16()
+        let at: Option<std.sys.SocketAddr> = (try std.sys.SocketAddr.parse_ip(host, port)).ok()
+        let .Some(addr) = at else { fail broken("cannot listen on $host") }
+        out.push(Service {
+            at: addr,
+            udp: text_of(s, "proto") == "udp",
+            banner: text_of(s, "banner"),
+            reply: member(s, "reply").as_str(),
+            only_hex: member(s, "only_hex").as_str(),
+            only_prefix: text_of(s, "only_prefix"),
+            ignore_first: number_of(s, "ignore_first") ?? 0,
+            receives: number_of(s, "receives"),
+        })
+    }
+    out
+}
+
+pub fn Service.open(s: Service) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = if s.udp { std.sys.bind_udp(s.at)? } else { std.sys.Net.listen(s.at, std.sys.ListenOptions {})? }
+    let set = try std.sys.Net.set_nonblocking(fd, true)
+    if set is .Err(e) {
+        std.sys.Net.close_quiet(move fd)
+        fail e
+    }
+    fd
+}
+
+/// A client that has the banner, until it leaves or ten seconds pass.
+priv linear struct Client {
+    fd: std.os.Fd,
+    until: u64,
+}
+
+/// Serves until `stop`, counting in `received` the datagrams that come.
+pub fn Service.run(s: Service, fd: std.os.Fd, stop: std.sync.Atomic<bool>, received: std.sync.Atomic<u64>) needs { std.sys.Net, std.sys.Clock } {
+    if s.udp { serve_udp(s, fd, stop, received) } else { serve_tcp(s, fd, stop) }
+}
+
+priv fn serve_tcp(s: Service, fd: std.os.Fd, stop: std.sync.Atomic<bool>) needs { std.sys.Net, std.sys.Clock } {
+    let clients = Vec.new_linear<Client>()
+    while !stop.load(std.sync.Ordering.Acquire) {
+        let came = try std.sys.Net.accept_nonblocking(fd)
+        match move came {
+            .Ok(conn) => {
+                if s.banner.len() > 0 { let _ = try std.sys.Net.send(conn, std.bytes.of_str(s.banner)) }
+                clients.push_linear(Client { fd: move conn, until: std.sys.Clock.now() + 10000000000 })
+                continue
+            },
+            .Err(_) => {},
+        }
+        let staying = Vec.new_linear<Client>()
+        Vec.drain_with<Client>(move clients, { move c =>
+            if is_waiting(c.fd) && std.sys.Clock.now() < c.until { staying.push_linear(move c) } else { leave(move c) }
+        })
+        clients = move staying
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    Vec.drain_with<Client>(move clients, { move c => leave(move c) })
+}
+
+priv fn leave(move c: Client) needs { std.sys.Net } {
+    let Client { fd, until: _ } = move c
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// True while the client has neither sent anything nor left.
+priv fn is_waiting(fd: std.os.Fd) -> bool needs { std.sys.Net } {
+    let raw = std.bytes.Bytes.new()
+    match try std.sys.Net.recv_upto(fd, mut raw, 1) { .Ok(_) => false, .Err(e) => e.kind is .WouldBlock }
+}
+
+priv fn serve_udp(s: Service, fd: std.os.Fd, stop: std.sync.Atomic<bool>, received: std.sync.Atomic<u64>) needs { std.sys.Net, std.sys.Clock } {
+    let ignored: u64 = 0
+    while !stop.load(std.sync.Ordering.Acquire) {
+        let raw = std.bytes.Bytes.new()
+        let info = match try std.sys.Net.recv_from(fd, mut raw, 65535) {
+            .Ok(i) => i,
+            .Err(_) => {
+                std.sys.Clock.sleep(std.time.millis(1))
+                continue
+            },
+        }
+        let _ = received.fetch_add(1, std.sync.Ordering.AcqRel)
+        if !s.expects(raw.view_of()) { continue }
+        let .Some(reply) = s.reply else { continue }
+        if ignored < s.ignore_first {
+            ignored += 1
+            continue
+        }
+        let _ = try std.sys.Net.send_to(fd, info.addr, std.bytes.of_str(reply))
+    }
+}
+
+pub fn Service.expects(s: Service, data: [u8]) -> bool {
+    if s.only_hex is .Some(hex) { if std.enc.hex_str(data) != hex { return false } }
+    let prefix = std.bytes.of_str(s.only_prefix)
+    data.len() >= prefix.len() && data[0..prefix.len()] == prefix.view_of()
+}

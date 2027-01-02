@@ -4,7 +4,7 @@
 
 Written in [Blood](https://blood-lang.org): a safe systems language with zero `unsafe` and typed effects. The name follows the Blood tools family (`bgrep`, `bfd`, `bdu`, `bjq`, `bawk`): `b` for Blood, `map` for what it does.
 
-> **Status: v0.2.5.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Planned: application probes, AI discovery, local discovery (mDNS, SSDP…), and raw packets (ARP, NDP, SYN…). See the [issues](https://github.com/jesusprubio/bmap/issues). Blood is pre-alpha, and so is bmap.
+> **Status: v0.2.6.** What works today: TCP connect scans, UDP scans with payloads, host discovery over TCP and ping, all of it over IPv4 and IPv6, service banners, and the whole agent contract (typed errors, scope guards, budgets, `describe`, `schema`). Planned: application probes, AI discovery, local discovery (mDNS, SSDP…), and raw packets (ARP, NDP, SYN…). See the [issues](https://github.com/jesusprubio/bmap/issues). Blood is pre-alpha, and so is bmap.
 
 ## Install
 
@@ -99,11 +99,11 @@ bmap is written by AI coding agents, with a human deciding the direction and rev
 ```sh
 make test              # checks, unit tests and literal cases
 make up                # start real services with Docker (SMTP, POP3, HTTP, SSH, MySQL, DNS)
-make test-integration  # scan them
+make test-integration  # scan them, and run the cases of the closed network
 make down              # remove them
 ```
 
-They need Blood 0.0.30 in the `PATH`, and Python with `pip install "jsonschema[format]==4.26.0"`.
+They need only Blood 0.0.30 in the `PATH`: the checks and the test runner are written in Blood too, in `tools/`. `make test` does not use Docker, and skips the cases that need a closed network. On Linux, `make test-integration` runs them in a container; `make test-lab` runs only those.
 
 ## Responsible use
 

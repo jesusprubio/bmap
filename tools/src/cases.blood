@@ -1,0 +1,290 @@
+namespace tools
+
+/// Runs literal cases against a bmap binary. It prints one JSON result per case: passed, failed,
+/// skipped (this machine does not meet `requires`) or pending (the case is for a later version).
+priv const RUN_MS: u64 = 60000
+
+priv struct Run {
+    /// The exit code, or minus the signal that ended it.
+    code: i64,
+    stdout: str,
+    stderr: str,
+    ms: u64,
+}
+
+/// What this machine offers to the cases. BMAP_LAB=1, set by the `lab` container of compose.yaml,
+/// says that the test lab is up.
+priv fn conditions() -> Vec<str> needs { std.sys.Env } {
+    let root = std.os.current_euid() == .Some(0)
+    let out: Vec<str> = ["no-network", if root { "privileged" } else { "unprivileged" }]
+    out.push(match std.os.target() { .Linux => "linux", .MacOs => "macos", .Windows => "windows", .Wasm => "unknown" })
+    if std.sys.Env.var("TERMUX_VERSION").is_some() { out.push("termux") }
+    if std.sys.Env.var("BMAP_LAB") == .Some("1") { out.push("lab") }
+    out
+}
+
+/// True when version `a` is later than `b`.
+pub fn is_later(a: str, b: str) -> bool {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..3 {
+        let m = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let n = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if m != n { return m > n }
+    }
+    false
+}
+
+/// `event` as text, without the values of the fields in `ignore`. `a.b` is the member b of a.
+pub fn masked(event: std.json.Value, ignore: Vec<str>) -> str {
+    let o = new_object()
+    let star = std.json.Value.Str { value: "*" }
+    for k in keys_of(event) {
+        let v = member(event, k)
+        let inner: Vec<str> = Vec.new()
+        for name in ignore { if name.starts_with("$k.") { inner.push(name[k.len() + 1..name.len()].clone()) } }
+        if ignore.contains(k) { v = star.clone() }
+        else if inner.len() > 0 && v.is_object() { v = parse_json(masked(v, inner), "masked") ?? v }
+        o.push(k, v)
+    }
+    canonical(std.json.ObjectBuilder.finish(move o))
+}
+
+/// Puts a star instead of the values of `name=value`, for the text of --human.
+pub fn masked_text(text: str, ignore: Vec<str>) -> str fails { Broken } {
+    let out = text.clone()
+    for name in ignore {
+        let next = ""
+        let from: u64 = 0
+        let spots = regex.find_all(matcher("\\b$name=\\S+")?, out)
+        for i in 0..spots.len() {
+            let at = spots[i]
+            next.push(out[from..at.lo])
+            next.push("$name=*")
+            from = at.hi
+        }
+        next.push(out[from..out.len()])
+        out = next
+    }
+    out
+}
+
+/// The texts of `from` that are not in `others`, counting repeated ones.
+pub fn without(from: Vec<str>, others: Vec<str>) -> Vec<str> {
+    let left = others.clone()
+    let out: Vec<str> = Vec.new()
+    for one in from {
+        let at: Option<u64> = .None
+        for i in 0..left.len() { if left[i] == one { at = .Some(i) } }
+        match at {
+            .Some(i) => { left[i] = left[left.len() - 1].clone(); let _ = left.pop() ?? "" },
+            .None => out.push(one.clone()),
+        }
+    }
+    out
+}
+
+/// What is wrong with a run, as sentences.
+priv fn judge(schema: std.json.Value, c: std.json.Value, r: Run) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    let expect = member(c, "expect")
+    let out: Vec<str> = Vec.new()
+    let exit = (number_of(expect, "exit") ?? 0).to_i64()
+    if r.code != exit { out.push("exit code ${r.code}, expected $exit") }
+    let most = number_of(expect, "within_ms") ?? RUN_MS
+    if r.ms > most { out.push("took ${r.ms} ms, expected at most $most") }
+    if r.stderr.len() > 0 { out.push("wrote to stderr: ${r.stderr}") }
+    let ignore = texts_of(expect, "ignore")
+    if has(expect, "text") {
+        let want = text_of(expect, "text")
+        if masked_text(r.stdout, ignore)? != masked_text(want, ignore)? { out.push("printed ${r.stdout}, expected $want") }
+    } else if has(expect, "events") {
+        judge_events(schema, c, r.stdout, mut out)
+    } else {
+        let got = parse_json(r.stdout, "the output")?
+        if has(expect, "json") {
+            let want = member(expect, "json")
+            if masked(got, ignore) != masked(want, ignore) { out.push("printed ${got.encode()}, expected ${want.encode()}") }
+        } else {
+            let file = text_of(expect, "json_file")
+            let want = load_json(file)?
+            for k in keys_of(want) { if canonical(member(got, k)) != canonical(member(want, k)) { out.push("member $k differs from $file") } }
+        }
+        let rules = text_of(expect, "schema_file")
+        if rules.len() > 0 { for e in schema_errors(load_json(rules)?, got) { out.push("not valid against $rules: $e") } }
+    }
+    out
+}
+
+priv fn judge_events(schema: std.json.Value, c: std.json.Value, stdout: str, mut out: Vec<str>) {
+    let expect = member(c, "expect")
+    let usual: Vec<str> = ["ts", "duration_ms", "rtt_ms"]
+    let ignore = if has(expect, "ignore") { texts_of(expect, "ignore") } else { usual }
+    let got: Vec<str> = Vec.new()
+    let want: Vec<str> = Vec.new()
+    for line in stdout.lines() {
+        let parsed = try std.json.Value.parse(line)
+        let event = match parsed { .Ok(e) => e, .Err(_) => { out.push("not JSON: $line"); continue } }
+        if !is_projected(c) {
+            let errors = event_errors(schema, event)
+            if errors.len() > 0 { out.push("invalid event $line: ${errors[0]}") }
+        }
+        got.push(masked(event, ignore))
+    }
+    for e in items_of(expect, "events") { want.push(masked(e, ignore)) }
+    for e in without(want, got) { out.push("missing event $e") }
+    if member(expect, "only_listed").as_bool() == .Some(false) { return }
+    let extra = without(got, want)
+    for e in extra { out.push("unexpected event $e") }
+    if member(expect, "ordered").as_bool() == .Some(true) && got.len() == want.len() && extra.is_empty() && got != want {
+        out.push("events are in another order")
+    }
+}
+
+/// Runs bmap once. `env` starts it: without the BMAP_SCOPE of this shell, and with the variables
+/// and the user of the case.
+priv fn launch(binary: str, c: std.json.Value) -> Run needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let cmd = std.sys.command("env")
+    cmd.args = ["-u", "BMAP_SCOPE"]
+    let vars = member(c, "env")
+    for k in keys_of(vars) { cmd.args.push("$k=${text_of(vars, k)}") }
+    if number_of(c, "run_as") is .Some(id) {
+        for a in ["setpriv", "--reuid=$id", "--regid=$id", "--clear-groups"] { cmd.args.push(a.clone()) }
+    }
+    cmd.args.push(binary.clone())
+    for a in texts_of(c, "args") { cmd.args.push(a.clone()) }
+    cmd.timeout_ns = RUN_MS * 1000000
+    let started = std.sys.Clock.now()
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true })?
+    let input = text_of(c, "stdin")
+    // bmap may leave without reading it.
+    if input.len() > 0 { let _ = try child.write_all(std.bytes.of_str(input)) }
+    child.close_stdin()
+    let pid = child.pid()
+    let after = number_of(c, "sigterm_after_ms")
+    let done = scope {
+        let timer = fork { if after is .Some(ms) { terminate_after(pid, ms) } }
+        let r = try std.sys.IoChild.close(move child)
+        std.tasks.Task.join_ok(move timer)
+        r
+    }
+    let o = match done { .Ok(o) => o, .Err(e) => { fail e } }
+    let code: i64 = match o.status { .Code { code } => code.to_i64(), .Signal { number } => 0 - number.to_i64(), .Unknown => -255 }
+    Run { code, stdout: o.stdout.clone(), stderr: o.stderr.clone(), ms: (std.sys.Clock.now() - started) / 1000000 }
+}
+
+priv fn terminate_after(pid: u32, ms: u64) needs { std.sys.Process, std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "kill -TERM $pid"]
+    let _ = try std.sys.run_bytes(cmd, 4096)
+}
+
+/// Runs one case with its services. Returns what is wrong.
+priv fn run_case(schema: std.json.Value, binary: str, c: std.json.Value) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Broken } {
+    let wanted = services(c)?
+    let out: Vec<str> = Vec.new()
+    let counts: Vec<std.sync.Atomic<u64>> = Vec.new()
+    let fds = Vec.new_linear<std.os.Fd>()
+    for s in wanted {
+        counts.push(std.sync.Atomic.new(0))
+        match move try s.open() {
+            .Ok(fd) => fds.push_linear(move fd),
+            .Err(_) => out.push("cannot listen on ${s.at.text()}"),
+        }
+    }
+    let stop = std.sync.Atomic.new(false)
+    if out.is_empty() {
+        let ran = scope {
+            let tasks = Vec.new()
+            for i in 0..wanted.len() { tasks.push(fork { wanted[i].run(fds[i], stop, counts[i]) }) }
+            let r = try launch(binary, c)
+            // Time for one datagram too many.
+            if wanted.len() > 0 { std.sys.Clock.sleep(std.time.millis(200)) }
+            stop.store(true, std.sync.Ordering.Release)
+            for t in move tasks { std.tasks.Task.join_ok(move t) }
+            r
+        }
+        match ran {
+            .Ok(r) => match try judge(schema, c, r) {
+                .Ok(problems) => { for p in problems { out.push(p.clone()) } },
+                .Err(e) => out.push(e.message),
+            },
+            .Err(e) => out.push(if e.kind is .TimedOut { "still running after $RUN_MS ms" } else { "cannot run $binary" }),
+        }
+        for i in 0..wanted.len() {
+            if wanted[i].receives is .Some(n) {
+                let got = counts[i].load(std.sync.Ordering.Acquire)
+                if got != n { out.push("${wanted[i].at.text()} got $got datagrams, expected $n") }
+            }
+        }
+    }
+    Vec.drain_with<std.os.Fd>(move fds, { move fd => std.sys.Net.close_quiet(move fd) })
+    out
+}
+
+priv fn list_json(items: Vec<str>) -> str { std.json.encode(items) }
+
+/// Runs every case of a folder. Returns the exit code: 1 if a case fails, if none passes, or if one
+/// is skipped and no other machine runs it.
+pub fn run_cases(binary: str, folder: str, may_skip: bool) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { Broken } {
+    // Without a folder, `env` would look for it in the PATH.
+    let path = if binary.contains("/") { binary.clone() } else { "./$binary" }
+    let ask = std.sys.command(path)
+    ask.args = ["version"]
+    let told: Option<std.sys.Output> = try std.sys.Process.run(ask)
+    let .Some(answer) = told else { fail broken("cannot run $path version") }
+    let version = text_of(parse_json(answer.stdout, "the version")?, "version")
+    let schema = load_json("schema/v1/event.schema.json")?
+    let have = conditions()
+    let passed: u64 = 0
+    let failed: u64 = 0
+    let skipped: u64 = 0
+    let pending: u64 = 0
+    for file in files_in(folder, ".json")? {
+        let c = load_json("$folder/$file")?
+        let head = "{\"case\":${std.json.encode(text_of(c, "name"))},\"result\":"
+        let lacking = without(texts_of(c, "requires"), have)
+        let since = text_of(c, "since")
+        if since.len() > 0 && is_later(since, version) {
+            pending += 1
+            say("$head\"pending\",\"since\":${std.json.encode(since)}}")
+        } else if lacking.len() > 0 {
+            skipped += 1
+            say("$head\"skipped\",\"lacking\":${list_json(lacking)}}")
+        } else {
+            let problems = run_case(schema, path, c)?
+            if problems.is_empty() {
+                passed += 1
+                say("$head\"passed\"}")
+            } else {
+                failed += 1
+                say("$head\"failed\",\"problems\":${list_json(problems)}}")
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("passed=$passed failed=$failed skipped=$skipped pending=$pending")
+    if failed > 0 || passed == 0 || skipped > 0 && !may_skip { 1 } else { 0 }
+}
+
+/// Joins the reports of several machines. Fails if a case failed anywhere, or ran nowhere.
+pub fn merge(reports: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    let seen: Vec<(str, str)> = Vec.new()
+    for path in reports {
+        for line in load(path)?.lines() {
+            let one = parse_json(line, path)?
+            seen.push((text_of(one, "case"), text_of(one, "result")))
+        }
+    }
+    let bad: u64 = 0
+    let files = files_in("tests/cases", ".json")?
+    for file in files {
+        let results: Vec<str> = Vec.new()
+        for (name, result) in seen { if "$name.json" == file && !results.contains(result) { results.push(result.clone()) } }
+        if results.contains("failed") || !(results.contains("passed") || results.contains("pending")) {
+            bad += 1
+            say("FAIL $file: ${if results.is_empty() { "no result" } else { std.text.join(results, ", ") }} on every machine")
+        }
+    }
+    say("${files.len()} cases, $bad not verified")
+    if bad > 0 { 1 } else { 0 }
+}

@@ -72,7 +72,7 @@ There is no `@file` and no `-o <file>`: `bmap scan - < hosts.txt > results.ndjso
 
 `reason` explains the state in one token, e.g. `syn-ack`, `rst`, `no-response`, `icmp-port-unreachable`, `icmp-admin-prohibited`, `udp-response`, `arp-reply`, `echo-reply`, `connect-ok`, `connect-refused`, `timeout`. The ambiguous states (`open|filtered`, `closed|filtered`) are reported as such instead of guessing.
 
-The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`scripts/check.py`, section 10). `bmap schema` prints this same file.
+The JSON Schema lives in [`schema/v1/event.schema.json`](../schema/v1/event.schema.json). Example outputs live in `tests/fixtures/`, and CI validates them against the schema on every pull request (`bmap-tools check`, section 10). `bmap schema` prints this same file.
 
 ## 4. Exit codes
 
@@ -320,10 +320,12 @@ src/
   out.blood         One NDJSON event as ordered JSON fields      no effects
   report.blood      NDJSON, human text, field projection         needs { Stdio }
   contract.blood    describe, schema, techniques, payloads       no effects
-  generated.blood   The contract files, embedded by scripts/embed.py
+  generated.blood   The contract files, embedded by `make embed`
   commit.blood      The commit of the build, written by CI
   bmap_tests.blood  Unit tests
 ```
+
+The gate, the test runner, the generator and the DNS server of the test lab are in `tools/`, a package of its own that builds `bmap-tools`: they read files, and bmap has no permission to. Its JSON Schema validator (`tools/src/schema.blood`) covers only the keywords that our schemas use, and the gate refuses a schema with any other. It depends only on `regex`, from the Blood repository.
 
 Planned modules: `l2/`, `l3/`, `l4/` (raw techniques, SCTP), `local/` (multicast discovery), `app/` (protocol probes and AI discovery).
 
@@ -354,16 +356,16 @@ bmap is built by agents, so a change is accepted by checks, not by trust. The ga
 - Volatile fields (`ts`, `duration_ms`, `rtt_ms` by default) are listed in `expect.ignore`; everything else is compared exactly. Cases with `text` (for `--human`) or `json` (for commands that print one document) ignore only what they list.
 - `requires` (`privileged`, `lab`, `linux`, `termux`…) says where a case can run. A runner that cannot meet it reports the case as **skipped, never as passed**.
 
-**The gate** (`scripts/check.py`, run by CI on every pull request) rejects a change when:
+**The gate** (`bmap-tools check`, run by CI on every pull request) rejects a change when:
 
 1. Any schema, fixture, case, doc example or payload entry is invalid.
 2. A case's expected events are not complete, valid events, or it does not end with exactly one `summary` whose exit code matches.
-3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in the script (`E_INTERNAL` and exit 5: no input should cause them).
+3. An error code or exit code in the schema is not pinned down by at least one case. The only exceptions are listed, with a reason, in `tools/src/gate.blood` (`E_INTERNAL` and exit 5: no input should cause them).
 4. A file under `tests/` is not a known kind.
 5. `data/describe.json`, the parser and the schema do not list the same flags, commands, exit codes and error codes, `describe` is not valid against its schema (a flag without a description is not), or a flag appears in no case.
 6. `src/generated.blood` is not what the contract files produce.
 
-**The runner** (`scripts/run_cases.py`) runs every case against the real binary on every platform, and validates each printed line against the schema. `scripts/lab.sh` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
+**The runner** (`bmap-tools cases`) runs every case against the real binary on every platform, and validates each printed line against the schema. The `lab` container of `compose.yaml` gives it a closed network with a live host, a silent range, an unreachable host and a DNS server (`scripts/lab.sh` prepares it, without touching the network of the machine). `make test` skips those cases; `make test-integration` and CI run them. Cases for a later version carry `since` and are reported as `pending`. The build fails if a case fails anywhere, or if it runs nowhere.
 
 **Integration tests** check bmap against real servers instead of the runner's own listeners. `compose.yaml` starts Mailpit (SMTP, POP3, HTTP), OpenSSH, MySQL and CoreDNS (UDP), on high ports of 127.0.0.1 only. The cases are in `tests/integration/`, with the same format, and expect the exact banners, so the images are pinned: update the version and the case together. `make up` starts the services, `make test-integration` runs the cases and `make down` removes everything. CI runs them on linux-x86_64. A skipped case is a failure there, because no other machine runs it. They do not count for the coverage of the gate.
 

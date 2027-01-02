@@ -1,0 +1,222 @@
+namespace tools
+
+/// The part of JSON Schema (draft 2020-12) that the schemas of this repository use. It fails
+/// closed: `check_schema` refuses every keyword, type and format that is not here.
+priv const TYPES: str = " null boolean object array number string integer "
+priv const FORMATS: str = " date-time ipv4 ipv6 "
+priv const NOTES: str = " $$schema $$id title description default "
+
+/// What is wrong with a schema itself. Call it before using one.
+pub fn check_schema(root: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    check_part(root, root, "#", mut out)
+    out
+}
+
+priv fn check_part(root: std.json.Value, s: std.json.Value, at: str, mut out: Vec<str>) {
+    if s.is_bool() { return }
+    if !s.is_object() {
+        out.push("$at: a schema is an object or a boolean")
+        return
+    }
+    for key in keys_of(s) {
+        let .Some(v) = s.get_view(key) else { continue }
+        let here = "$at/$key"
+        let good = match key {
+            "$$defs" | "properties" => {
+                for name in keys_of(v) { if v.get_view(name) is .Some(one) { check_part(root, one, "$here/$name", mut out) } }
+                v.is_object()
+            },
+            "items" | "additionalProperties" | "propertyNames" | "if" | "then" | "else" => {
+                check_part(root, v, here, mut out)
+                true
+            },
+            "oneOf" | "anyOf" => {
+                for i in 0..v.len() { if v.at_view(i) is .Some(one) { check_part(root, one, "$here/$i", mut out) } }
+                v.is_array() && v.len() > 0
+            },
+            "$$ref" => resolve(root, v.as_str() ?? "").is_some(),
+            "type" => v.is_str() && is_listed(TYPES, v.as_str() ?? "") || is_type_list(v),
+            "format" => is_listed(FORMATS, v.as_str() ?? ""),
+            "pattern" => v.is_str() && (try matcher(v.as_str() ?? "")).is_ok(),
+            "required" => v.is_array() && texts_of(s, key).len() == v.len(),
+            "enum" => v.is_array() && v.len() > 0,
+            "const" => true,
+            "minimum" | "maximum" => v.is_number(),
+            "minLength" | "maxLength" | "minItems" | "minProperties" => v.as_u64().is_some(),
+            _ => is_listed(NOTES, key),
+        }
+        if !good { out.push("$here: unknown keyword, or a value that it cannot have") }
+    }
+}
+
+priv fn is_listed(list: str, word: str) -> bool { word.len() > 0 && !word.contains(" ") && list.contains(" $word ") }
+
+priv fn is_type_list(v: std.json.Value) -> bool {
+    if !v.is_array() || v.len() == 0 { return false }
+    for i in 0..v.len() {
+        let .Some(one) = v.at_view(i) else { return false }
+        if !is_listed(TYPES, one.as_str() ?? "") { return false }
+    }
+    true
+}
+
+/// Only references to `#/$defs/NAME`.
+priv fn resolve(root: std.json.Value, target: str) -> Option<view std.json.Value> {
+    let start = "#/$$defs/"
+    if !target.starts_with(start) { return .None }
+    let .Some(defs) = root.get_view("$$defs") else { return .None }
+    defs.get_view(target[start.len()..target.len()])
+}
+
+/// What is wrong with `v`, as sentences that start with the place: none when it is valid.
+pub fn schema_errors(root: std.json.Value, v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    validate(root, root, v, "", mut out)
+    out
+}
+
+/// The same against one definition of `$defs`, whose errors point at the field that is wrong.
+pub fn definition_errors(root: std.json.Value, name: str, v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    match resolve(root, "#/$$defs/$name") {
+        .Some(s) => validate(root, s, v, "", mut out),
+        .None => out.push("(root): no definition $name"),
+    }
+    out
+}
+
+priv fn is_valid(root: std.json.Value, s: std.json.Value, v: std.json.Value) -> bool {
+    let out: Vec<str> = Vec.new()
+    validate(root, s, v, "", mut out)
+    out.is_empty()
+}
+
+priv fn is_whole(v: std.json.Value) -> bool {
+    if v.as_i64().is_some() || v.as_u64().is_some() { return true }
+    if v.as_f64() is .Some(n) { n.floor() == n } else { false }
+}
+
+priv fn is_type(v: std.json.Value, name: str) -> bool {
+    match name {
+        "null" => v.is_null(),
+        "boolean" => v.is_bool(),
+        "object" => v.is_object(),
+        "array" => v.is_array(),
+        "string" => v.is_str(),
+        "number" => v.is_number(),
+        "integer" => v.is_number() && is_whole(v),
+        _ => false,
+    }
+}
+
+priv fn is_format(name: str, text: str) -> bool {
+    match name {
+        "date-time" => (try std.time.parse_rfc3339(text)).is_ok(),
+        "ipv4" => (try std.sys.Ipv4Addr.parse(text)).is_ok(),
+        "ipv6" => (try std.sys.Ipv6Addr.parse(text)).is_ok(),
+        _ => false,
+    }
+}
+
+priv fn letters(text: str) -> u64 {
+    let n: u64 = 0
+    for _c in text.chars() { n += 1 }
+    n
+}
+
+priv fn validate(root: std.json.Value, s: std.json.Value, v: std.json.Value, at: str, mut out: Vec<str>) {
+    let here = if at.len() == 0 { "(root)" } else { at.clone() }
+    if s.as_bool() is .Some(any) {
+        if !any { out.push("$here: not allowed") }
+        return
+    }
+    for key in keys_of(s) {
+        let .Some(rule) = s.get_view(key) else { continue }
+        match key {
+            "$$ref" => match resolve(root, rule.as_str() ?? "") {
+                .Some(other) => validate(root, other, v, at, mut out),
+                .None => out.push("$here: broken reference"),
+            },
+            "type" => {
+                let ok = if rule.as_str() is .Some(name) { is_type(v, name) } else { false }
+                for name in texts_of(s, "type") { if is_type(v, name) { ok = true } }
+                if !ok { out.push("$here: ${v.encode()} is not of type ${rule.encode()}") }
+            },
+            "const" => { if !same_json(rule, v) { out.push("$here: ${v.encode()} is not ${rule.encode()}") } },
+            "enum" => {
+                let ok = false
+                for i in 0..rule.len() { if rule.at_view(i) is .Some(one) { if same_json(one, v) { ok = true } } }
+                if !ok { out.push("$here: ${v.encode()} is not one of ${rule.encode()}") }
+            },
+            "anyOf" | "oneOf" => {
+                let fits: u64 = 0
+                for i in 0..rule.len() { if rule.at_view(i) is .Some(one) { if is_valid(root, one, v) { fits += 1 } } }
+                if fits == 0 { out.push("$here: does not match any of the forms in $key") }
+                if fits > 1 && key == "oneOf" { out.push("$here: matches $fits forms, and only one is allowed") }
+            },
+            "if" => {
+                let branch = if is_valid(root, rule, v) { "then" } else { "else" }
+                if s.get_view(branch) is .Some(next) { validate(root, next, v, at, mut out) }
+            },
+            _ => {
+                if v.is_object() { validate_object(root, s, key, rule, v, at, mut out) }
+                else if v.is_array() { validate_list(root, key, rule, v, at, mut out) }
+                else if v.as_str() is .Some(text) { validate_text(key, rule, text, here, mut out) }
+                else if v.as_f64() is .Some(n) {
+                    let limit = rule.as_f64() ?? 0.0
+                    if key == "minimum" && n < limit { out.push("$here: ${v.encode()} is less than ${rule.encode()}") }
+                    if key == "maximum" && n > limit { out.push("$here: ${v.encode()} is more than ${rule.encode()}") }
+                }
+            },
+        }
+    }
+}
+
+priv fn inside(at: str, name: str) -> str { if at.len() == 0 { name.clone() } else { "$at/$name" } }
+
+priv fn validate_object(root: std.json.Value, s: std.json.Value, key: str, rule: std.json.Value, v: std.json.Value, at: str, mut out: Vec<str>) {
+    let here = if at.len() == 0 { "(root)" } else { at.clone() }
+    match key {
+        "required" => { for name in texts_of(s, key) { if !has(v, name) { out.push("$here: $name is missing") } } },
+        "minProperties" => { if v.len() < (rule.as_u64() ?? 0) { out.push("$here: too few members") } },
+        "propertyNames" => {
+            for name in keys_of(v) { validate(root, rule, std.json.Value.Str { value: name.clone() }, inside(at, name), mut out) }
+        },
+        "properties" => {
+            for name in keys_of(rule) {
+                let .Some(one) = v.get_view(name) else { continue }
+                if rule.get_view(name) is .Some(next) { validate(root, next, one, inside(at, name), mut out) }
+            }
+        },
+        "additionalProperties" => {
+            let known = s.get_view("properties")
+            for name in keys_of(v) {
+                let listed = if known is .Some(p) { has(p, name) } else { false }
+                if listed { continue }
+                if rule.as_bool() == .Some(false) { out.push("$here: unknown member $name") }
+                else if v.get_view(name) is .Some(one) { validate(root, rule, one, inside(at, name), mut out) }
+            }
+        },
+        _ => {},
+    }
+}
+
+priv fn validate_list(root: std.json.Value, key: str, rule: std.json.Value, v: std.json.Value, at: str, mut out: Vec<str>) {
+    if key == "minItems" && v.len() < (rule.as_u64() ?? 0) { out.push("${inside(at, "")}: too few items") }
+    if key == "items" {
+        for i in 0..v.len() { if v.at_view(i) is .Some(one) { validate(root, rule, one, inside(at, "$i"), mut out) } }
+    }
+}
+
+priv fn validate_text(key: str, rule: std.json.Value, text: str, here: str, mut out: Vec<str>) {
+    let limit = rule.as_u64() ?? 0
+    let bad = match key {
+        "minLength" => letters(text) < limit,
+        "maxLength" => letters(text) > limit,
+        "format" => !is_format(rule.as_str() ?? "", text),
+        "pattern" => match try matcher(rule.as_str() ?? "") { .Ok(m) => !regex.is_match(m, text), .Err(_) => true },
+        _ => false,
+    }
+    if bad { out.push("$here: ${std.json.encode(text)} breaks $key ${rule.encode()}") }
+}

@@ -1,0 +1,9 @@
+/// The checks and tests of bmap. Apart from it, because bmap itself may not touch files.
+Package {
+    name: "tools"
+    version: "0.0.0"
+    src: "src"
+    entry: "tools.main"
+    toolchain: "0.0.30"
+    deps: [Dep { name: "regex", source: .Blood }]
+}
