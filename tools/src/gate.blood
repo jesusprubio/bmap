@@ -1,0 +1,320 @@
+namespace tools
+
+// The fail-closed gate for bmap's contract. CI runs it on every pull request. A change is accepted
+// only if every check passes; anything it does not recognise is a failure, not a warning.
+// `run_gate` lists the checks. `cases` runs the cases against a real binary.
+
+/// Codes that cannot be triggered on purpose: E_INTERNAL and its exit code are a bug in bmap, and
+/// no input should cause them. Keep this list short and justify every entry.
+priv const UNTESTABLE: [str; 2] = ["E_INTERNAL", "5"]
+
+priv const LIMIT: u64 = 1400
+priv const ONLY_FFI: str = "ffi: Ffi { symbols: [\"getsockname\", \"if_nametoindex\", \"socket\"] }"
+/// Libc can open files, so main only provides it, for the layer Echo.Live.
+priv const ONLY_LIBC: str = "    provide { std.tasks.PoolTasks, System, std.os.Libc, Echo.Live } {"
+
+priv struct Gate {
+    failures: u64,
+    /// Failures before the check that is running.
+    before: u64,
+    event: std.json.Value,
+    kase: std.json.Value,
+    errors: Vec<str>,
+    exits: Vec<str>,
+    args: Vec<str>,
+}
+
+priv fn Gate.bad(mut g: Gate, place: str, message: str) needs { std.sys.Stdio } {
+    g.failures += 1
+    say("FAIL $place: $message")
+}
+
+priv fn Gate.done(mut g: Gate, place: str) needs { std.sys.Stdio } {
+    if g.failures == g.before { say("ok   $place") }
+    g.before = g.failures
+}
+
+/// Validates against the whole schema, then against the event's own definition, so that the error
+/// points at the field that is wrong.
+pub fn event_errors(schema: std.json.Value, event: std.json.Value) -> Vec<str> {
+    let errors = schema_errors(schema, event)
+    let kind = text_of(event, "type")
+    if errors.len() > 0 && event_types(schema).contains(kind) {
+        let specific = definition_errors(schema, kind, event)
+        if specific.len() > 0 { return specific }
+    }
+    errors
+}
+
+priv fn load_schema(name: str) -> std.json.Value needs { std.sys.Fs } fails { Broken } {
+    let path = "schema/v1/$name.schema.json"
+    let s = load_json(path)?
+    let wrong = check_schema(s)
+    if wrong.len() > 0 { fail broken("$path: ${wrong[0]}") }
+    s
+}
+
+/// The texts of an `enum` in the definition `def` of the event schema.
+priv fn codes(schema: std.json.Value, def: str, field: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for one in items_of(member(member(member(member(schema, "$$defs"), def), "properties"), field), "enum") {
+        out.push(one.as_str() ?? one.encode())
+    }
+    out.sort()
+    out
+}
+
+/// Returns the exit code.
+pub fn run_gate() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    let g = Gate { failures: 0, before: 0, event: load_schema("event")?, kase: load_schema("case")?, errors: [], exits: [], args: [] }
+    let error_codes = codes(g.event, "error", "code")
+    let exit_codes = codes(g.event, "summary", "exit")
+    if error_codes.is_empty() || exit_codes.is_empty() { fail broken("the event schema lists no codes") }
+    check_fixtures(mut g)?
+    check_cases(mut g)?
+    for c in error_codes { if !g.errors.contains(c) && !is_untestable(c) { g.bad("coverage", "no case pins down error code $c") } }
+    for c in exit_codes { if !g.exits.contains(c) && !is_untestable(c) { g.bad("coverage", "no case pins down exit code $c") } }
+    g.done("coverage (${error_codes.len()} error codes, ${exit_codes.len()} exit codes)")
+    check_docs(mut g)?
+    check_payloads(mut g)?
+    check_layout(mut g)?
+    check_contract(mut g, error_codes, exit_codes)?
+    check_c_functions(mut g)?
+    say("\n${if g.failures > 0 { "FAILED" } else { "PASSED" }}: ${g.failures} failure(s)")
+    if g.failures > 0 { 1 } else { 0 }
+}
+
+priv fn is_untestable(code: str) -> bool {
+    for one in UNTESTABLE { if one == code { return true } }
+    false
+}
+
+/// tests/fixtures: every line is a valid event, except in invalid*.ndjson, where none may be.
+priv fn check_fixtures(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    for name in files_in("tests/fixtures", ".ndjson")? {
+        let path = "tests/fixtures/$name"
+        let n: u64 = 0
+        for line in load(path)?.lines() {
+            n += 1
+            if line.trim().is_empty() { continue }
+            let errors = event_errors(g.event, parse_json(line, "$path:$n")?)
+            if name.starts_with("invalid") {
+                if errors.is_empty() { g.bad("$path:$n", "expected to be rejected, but it is valid") }
+            } else if errors.len() > 0 { g.bad("$path:$n", errors[0].clone()) }
+        }
+        g.done(path)
+    }
+}
+
+/// Every case is valid, its name matches its file, its expected events are complete valid events,
+/// and it ends with exactly one summary whose exit code matches the expected one.
+priv fn check_cases(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    // Integration cases run on one platform only, so they do not count as coverage.
+    for folder in ["cases", "integration"] {
+        for name in files_in("tests/$folder", ".json")? {
+            let path = "tests/$folder/$name"
+            check_case(mut g, path, name, load_json(path)?, folder == "cases")
+            g.done(path)
+        }
+    }
+}
+
+priv fn check_case(mut g: Gate, path: str, file: str, c: std.json.Value, counts: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    let errors = schema_errors(g.kase, c)
+    for e in errors { g.bad(path, e) }
+    if errors.len() > 0 { return }
+    let name = text_of(c, "name")
+    if "$name.json" != file { g.bad(path, "name $name does not match the file name") }
+    let expect = member(c, "expect")
+    let exit = member(expect, "exit").encode()
+    if counts {
+        for a in texts_of(c, "args") { g.args.push(a.split("=")[0].clone()) }
+        g.exits.push(exit.clone())
+    }
+    let document = text_of(expect, "json_file")
+    if document.len() > 0 && !(std.sys.Fs.exists(document) ?? false) { g.bad(path, "no such file: $document") }
+    if !has(expect, "events") { return }
+    let projected = is_projected(c)
+    let events = items_of(expect, "events")
+    let summaries: Vec<str> = Vec.new()
+    let last = ""
+    for n in 0..events.len() {
+        let kind = text_of(events[n], "type")
+        // --fields leaves out fields that the schema requires.
+        if !(projected && (kind == "host" || kind == "port")) {
+            let wrong = event_errors(g.event, events[n])
+            if wrong.len() > 0 { g.bad(path, "events/$n/${wrong[0]}") }
+        }
+        if counts && kind == "error" { g.errors.push(text_of(events[n], "code")) }
+        if kind == "summary" { summaries.push(member(events[n], "exit").encode()) }
+        last = kind
+    }
+    if summaries.len() != 1 || last != "summary" { g.bad(path, "must end with exactly one summary event") }
+    else if summaries[0] != exit { g.bad(path, "summary exit ${summaries[0]} != expect.exit $exit") }
+}
+
+/// True when the case uses --fields.
+pub fn is_projected(c: std.json.Value) -> bool {
+    for a in texts_of(c, "args") { if a.split("=")[0] == "--fields" { return true } }
+    false
+}
+
+/// README.md and docs: every line that starts with {"v": is a valid event or case, so the docs
+/// cannot drift from the schemas. The status in README.md names the version of package.blood.
+priv fn check_docs(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    let paths: Vec<str> = ["README.md"]
+    for name in files_in("docs", ".md")? { paths.push("docs/$name") }
+    for path in paths {
+        let n: u64 = 0
+        for line in load(path)?.lines() {
+            n += 1
+            if !line.starts_with("{\"v\":") { continue }
+            let one = parse_json(line, "$path:$n")?
+            let errors = if !has(one, "type") && has(one, "name") { schema_errors(g.kase, one) } else { event_errors(g.event, one) }
+            if errors.len() > 0 { g.bad("$path:$n", errors[0].clone()) }
+        }
+        g.done(path)
+    }
+    let want = "> **Status: v${version()?}.** "
+    let found: u64 = 0
+    let right = false
+    for line in load("README.md")?.lines() {
+        if line.starts_with("> **Status: v") { found += 1; right = line.starts_with(want) }
+    }
+    if found != 1 || !right { g.bad("README.md", "the status must name version ${version()?} of package.blood, once") }
+    g.done("README.md status")
+}
+
+/// The size of a payload once its placeholders have their longest value, or what is wrong.
+pub fn payload_size(data: str) -> Result<u64, str> {
+    let longest: Vec<(str, u64)> = [("host", 13), ("port", 5), ("lhost", 13), ("lport", 5)]
+    let size = data.len()
+    let m = match try matcher("\\{([a-z_]+)(:([0-9]+))?\\}") { .Ok(m) => m, .Err(e) => { return .Err(e.message) } }
+    for c in m.captures_all(data) {
+        let whole = c.text(data, 0) ?? ""
+        let key = c.text(data, 1) ?? ""
+        let arg = c.text(data, 3) ?? ""
+        let width: Option<u64> = .None
+        if key == "rand_hex" && arg.len() > 0 { width = .Some(std.num.parse_u64(arg) ?? LIMIT + 1) }
+        for (name, n) in longest { if name == key && arg.is_empty() { width = .Some(n) } }
+        match width {
+            .Some(n) => { size = size - whole.len() + n },
+            .None => { return .Err("unknown placeholder $whole") },
+        }
+    }
+    .Ok(size)
+}
+
+/// Schema, unique names, one payload per UDP port, valid hex, known placeholders, and the limit.
+priv fn check_payloads(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    let path = "data/payloads.json"
+    let library = load_json(path)?
+    for e in schema_errors(load_schema("payloads")?, library) { g.bad(path, e) }
+    let names: Vec<str> = Vec.new()
+    let ports: Vec<str> = Vec.new()
+    let hex = matcher("^([0-9a-f]{2})*$")?
+    for p in items_of(library, "payloads") {
+        let name = text_of(p, "name")
+        if names.contains(name) { g.bad(path, "duplicate name $name") }
+        names.push(name.clone())
+        if text_of(p, "proto") == "udp" {
+            for port in items_of(p, "ports") {
+                if ports.contains(port.encode()) { g.bad(path, "UDP port ${port.encode()} has two default payloads") }
+                ports.push(port.encode())
+            }
+        }
+        let data = text_of(p, "data")
+        let size: u64 = 0
+        if text_of(p, "encoding") == "hex" {
+            if !regex.is_match(hex, data) { g.bad("$path: $name", "invalid hex: pairs of lowercase digits") }
+            size = data.len() / 2
+        } else {
+            match payload_size(data) { .Ok(n) => { size = n }, .Err(why) => g.bad("$path: $name", why) }
+        }
+        if size > LIMIT { g.bad("$path: $name", "$size bytes, limit is $LIMIT") }
+    }
+    g.done("$path (${names.len()} payloads)")
+}
+
+/// No unknown files under tests/.
+priv fn check_layout(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    for path in files_under("tests")? {
+        let parts = path.split("/")
+        let good = parts.len() == 3 && match parts[1] {
+            "fixtures" => path.ends_with(".ndjson"),
+            "cases" | "integration" => path.ends_with(".json"),
+            _ => false,
+        }
+        if !good { g.bad(path, "unknown file under tests/ (allowed: fixtures/*.ndjson, cases/*.json, integration/*.json)") }
+    }
+    g.done("tests/ layout")
+}
+
+/// The string literals in the list that a function of src/cli.blood returns.
+priv fn listed_in(cli: str, function: str) -> Vec<str> fails { Broken } {
+    let parts = cli.split("pub fn $function() -> Vec<str> {")
+    if parts.len() != 2 { fail broken("src/cli.blood has no function $function") }
+    let quoted = parts[1].split("\n}")[0].split("\"")
+    let out: Vec<str> = Vec.new()
+    for i in 0..quoted.len() { if i % 2 == 1 { out.push(quoted[i].clone()) } }
+    out
+}
+
+priv fn Gate.same(mut g: Gate, what: str, documented: Vec<str>, actual: Vec<str>) needs { std.sys.Stdio } {
+    for name in documented { if !actual.contains(name) { g.bad("contract", "$what $name is missing in the code or schema") } }
+    for name in actual { if !documented.contains(name) { g.bad("contract", "$what $name is missing in data/describe.json") } }
+}
+
+priv fn names_in(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for one in items_of(v, key) { out.push(text_of(one, "name")) }
+    out
+}
+
+/// src/generated.blood is up to date, what `bmap describe` prints is valid (every flag has a
+/// description), and data/describe.json lists exactly the flags, commands, exit codes and error
+/// codes that the code and the schema have. Every flag is used by at least one case.
+priv fn check_contract(mut g: Gate, error_codes: Vec<str>, exit_codes: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    if load(GENERATED)? != render()? { g.bad(GENERATED, "out of date: run make embed") }
+    let contract = document()?
+    for e in schema_errors(load_schema("describe")?, contract) { g.bad("data/describe.json", e) }
+    let cli = load("src/cli.blood")?
+    let flags = names_in(contract, "flags")
+    let commands = names_in(contract, "commands")
+    g.same("flag", flags, listed_in(cli, "flags")?)
+    g.same("command", commands, listed_in(cli, "commands")?)
+    g.same("exit code", keys_of(member(contract, "exit_codes")), exit_codes)
+    g.same("error code", keys_of(member(contract, "error_codes")), error_codes)
+    for flag in items_of(contract, "flags") {
+        let name = text_of(flag, "name")
+        let short = text_of(flag, "short")
+        if !g.args.contains(name) && !(short.len() > 0 && g.args.contains(short)) { g.bad("coverage", "no case uses $name") }
+    }
+    g.done("contract (${flags.len()} flags, ${commands.len()} commands)")
+}
+
+/// The only C functions are the three in src/system.blood, the only file that uses std.os.Libc.
+priv fn check_c_functions(mut g: Gate) needs { std.sys.Fs, std.sys.Stdio } fails { Broken } {
+    let ffi = matcher("\\bffi\\b.*")?
+    let found: Vec<str> = Vec.new()
+    for line in load("package.blood")?.lines() {
+        let code = line.split("//")[0].clone()
+        if regex.find(ffi, code) is .Some(at) { found.push(code[at.lo..at.hi].clone()) }
+    }
+    if found.len() != 1 || found[0] != ONLY_FFI { g.bad("package.blood", "the only FFI allowed is: $ONLY_FFI") }
+    let external = matcher("^\\s*[a-z ]*\\bextern\\b")?
+    let libc = matcher("\\bLibc\\b")?
+    for path in files_under("src")? {
+        if !path.ends_with(".blood") || path == "src/system.blood" { continue }
+        let uses: Vec<str> = Vec.new()
+        for line in load(path)?.lines() {
+            if regex.is_match(external, line) { g.bad(path, "C functions are declared only in src/system.blood") }
+            if path != GENERATED && regex.is_match(libc, line) { uses.push(line.clone()) }
+        }
+        let allowed: u64 = if path == "src/main.blood" { 1 } else { 0 }
+        if uses.len() != allowed || allowed == 1 && uses[0] != ONLY_LIBC {
+            g.bad(path, "std.os.Libc is used only in src/system.blood, and provided once in main")
+        }
+    }
+    g.done("C functions")
+}

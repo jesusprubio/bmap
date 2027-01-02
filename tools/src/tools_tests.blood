@@ -1,0 +1,100 @@
+namespace tools
+
+priv fn json(text: str) -> std.json.Value { parse_json(text, "test") ?? std.json.Value.Null }
+
+priv fn accepts(schema: str, value: str) -> bool { schema_errors(json(schema), json(value)).is_empty() }
+
+test "a schema with something unknown is refused" {
+    assert check_schema(json(r##"{"type":"object","properties":{"a":{"$ref":"#/$defs/x"}},"$defs":{"x":{"const":1}}}"##)).is_empty()
+    for bad in [
+        r##"{"uniqueItems":true}"##,
+        r##"{"type":"text"}"##,
+        r##"{"type":[]}"##,
+        r##"{"format":"email"}"##,
+        r##"{"pattern":"("}"##,
+        r##"{"$ref":"#/$defs/nothing"}"##,
+        r##"{"properties":{"a":{"minimum":"1"}}}"##,
+        r##"{"items":{"minLength":-1}}"##,
+        r##"{"oneOf":[]}"##,
+        r##"[]"##,
+    ] { assert check_schema(json(bad)).len() > 0 }
+}
+
+test "types and numbers" {
+    assert accepts(r##"{"type":"integer"}"##, "1.0")
+    assert !accepts(r##"{"type":"integer"}"##, "1.5")
+    assert !accepts(r##"{"type":"integer"}"##, "true")
+    assert accepts(r##"{"type":["string","null"]}"##, "null")
+    assert !accepts(r##"{"const":1}"##, "true")
+    assert accepts(r##"{"minimum":1,"maximum":3}"##, "3")
+    assert !accepts(r##"{"maximum":3}"##, "4")
+}
+
+test "text" {
+    assert accepts(r##"{"maxLength":1}"##, "\"é\"")
+    assert !accepts(r##"{"minLength":2}"##, "\"é\"")
+    assert !accepts(r##"{"pattern":"^a$"}"##, r##""a\n""##)
+    assert !accepts(r##"{"format":"ipv4"}"##, "\"01.2.3.4\"")
+    assert !accepts(r##"{"format":"ipv6"}"##, "\"fe80::1%eth0\"")
+    assert !accepts(r##"{"format":"date-time"}"##, "\"2026-02-30T00:00:00Z\"")
+}
+
+test "objects, lists and combinations" {
+    let s = r##"{"required":["a"],"additionalProperties":false,"properties":{"a":{"items":{"type":"string"},"minItems":1}}}"##
+    assert accepts(s, r##"{"a":["x"]}"##)
+    for bad in ["{}", r##"{"a":[]}"##, r##"{"a":[1]}"##, r##"{"a":["x"],"b":1}"##] { assert !accepts(s, bad) }
+    assert !accepts(r##"{"propertyNames":{"pattern":"^a"}}"##, r##"{"b":1}"##)
+    assert !accepts(r##"{"minProperties":1}"##, "{}")
+    assert !accepts(r##"{"oneOf":[{"type":"integer"},{"minimum":0}]}"##, "1")
+    let when = r##"{"if":{"required":["u"]},"then":{"properties":{"b":false}},"else":{"required":["b"]}}"##
+    assert !accepts(when, r##"{"u":1,"b":1}"##)
+    assert accepts(when, r##"{"u":1}"##)
+    assert !accepts(when, "{}")
+}
+
+test "the order of members does not count, and repeated events do" {
+    assert canonical(json(r##"{"b":1,"a":{"d":2,"c":[3]}}"##)) == r##"{"a":{"c":[3],"d":2},"b":1}"##
+    assert without(["a", "a", "b"], ["a"]) == ["a", "b"]
+    assert without(["a"], ["b", "a"]).is_empty()
+}
+
+test "ignored fields" {
+    let event = json(r##"{"ts":"x","s":{"v":1,"w":2}}"##)
+    assert masked(event, ["ts", "s.v", "absent"]) == r##"{"s":{"v":"*","w":2},"ts":"*"}"##
+    assert masked_text("a=1 rtt=5 b=2\nrtt=77\n", ["rtt"])? == "a=1 rtt=* b=2\nrtt=*\n"
+}
+
+test "versions" {
+    assert is_later("0.10.0", "0.9.9")
+    assert !is_later("0.2.5", "0.2.5")
+    assert !is_later("0.2.5", "1.0.0")
+}
+
+test "the size of a payload counts its longest placeholders" {
+    assert payload_size("a{host}{port}") == .Ok(19)
+    assert payload_size("{rand_hex:8}") == .Ok(8)
+    assert payload_size("{nope}").is_err()
+    assert payload_size("{rand_hex}").is_err()
+}
+
+test "what a UDP service answers to" {
+    let c = json(r##"{"listen":[{"port":9,"proto":"udp","only_hex":"6869"},{"port":9,"proto":"udp","only_prefix":"h"}]}"##)
+    let all = services(c)?
+    assert all[0].expects(std.bytes.of_str("hi"))
+    assert !all[0].expects(std.bytes.of_str("hi!"))
+    assert all[1].expects(std.bytes.of_str("hi!"))
+    assert !all[1].expects(std.bytes.of_str(""))
+}
+
+test "the lab DNS answers what it knows" {
+    // "Two.lab" and a type and class: A, IN.
+    let question = "0354776f036c61620000010001"
+    let ask = std.enc.hex_decode_vec("abcd01000001000000000000$question")?
+    let want = "abcd81800001000200000000${question}c00c000100010000003c0004c000020ac00c000100010000003c0004c000024d"
+    assert hex_reply(ask) == want
+    let unknown = std.enc.hex_decode_vec("abcd0100000100000000000001780000010001")?
+    assert hex_reply(unknown) == "abcd8183000100000000000001780000010001"
+    assert hex_reply(std.bytes.of_str("short")) == ""
+}
+
+priv fn hex_reply(query: [u8]) -> str { if dns_reply(query) is .Some(r) { std.enc.hex_str(r) } else { "" } }

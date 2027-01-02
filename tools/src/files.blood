@@ -1,0 +1,54 @@
+namespace tools
+
+/// Why a command cannot go on.
+pub struct Broken {
+    message: str,
+}
+
+pub fn broken(message: str) -> Broken { Broken { message: message.clone() } }
+
+pub fn say(line: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))
+}
+
+/// The text of a file. Paths are relative to the root of the repository, where every command runs.
+pub fn load(path: str) -> str needs { std.sys.Fs } fails { Broken } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    match text { .Some(t) => t, .None => { fail broken("cannot read $path as UTF-8 text") } }
+}
+
+pub fn parse_json(text: str, whose: str) -> std.json.Value fails { Broken } {
+    let value = try std.json.Value.parse(text)
+    match value { .Ok(v) => v, .Err(e) => { fail broken("$whose is not valid JSON, at byte ${e.at}") } }
+}
+
+pub fn load_json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Broken } {
+    parse_json(load(path)?, path)?
+}
+
+/// The files of a folder that end in `suffix`, in order.
+pub fn files_in(folder: str, suffix: str) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    let listed = try std.sys.Fs.list(folder)
+    let names: Vec<str> = Vec.new()
+    match listed {
+        .Ok(entries) => { for e in entries { if e.name.ends_with(suffix) { names.push(e.name.clone()) } } },
+        .Err(_) => { fail broken("cannot list $folder") },
+    }
+    names.sort()
+    names
+}
+
+/// Every file below a folder, at any depth.
+pub fn files_under(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    let out: Vec<str> = Vec.new()
+    match try std.fs_ops.walk_dir(folder) {
+        .Ok(entries) => { for e in entries { if !e.is_dir { out.push(e.path.clone()) } } },
+        .Err(_) => { fail broken("cannot list $folder") },
+    }
+    out
+}
+
+pub fn matcher(pattern: str) -> regex.Matcher fails { Broken } {
+    let m = try regex.Matcher.compile(pattern, regex.CompileOptions {})
+    match m { .Ok(found) => found, .Err(e) => { fail broken("pattern $pattern: ${e.why}") } }
+}

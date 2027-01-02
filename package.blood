@@ -7,6 +7,6 @@ Package {
     toolchain: "0.0.30"
     // Only the capabilities a network mapper needs. No filesystem access.
     caps: [.Net, .Stdio, .Env, .Clock, .Scheduler, .Process]
-    // Three C functions, all in src/system.blood. scripts/check.py accepts no other.
+    // Three C functions, all in src/system.blood. The gate (tools/) accepts no other.
     ffi: Ffi { symbols: ["getsockname", "if_nametoindex", "socket"] }
 }

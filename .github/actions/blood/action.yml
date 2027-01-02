@@ -1,0 +1,16 @@
+# Installs Blood and builds `bmap-tools`, the checks and the test runner (tools/).
+name: blood
+description: Install Blood and build bmap-tools
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BLOOD_VERSION: "0.0.30"
+        # The v0.0.30 tag, so that the installer cannot change under us.
+        BLOOD_COMMIT: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+        PATH="$HOME/.blood/bin:$PATH" scripts/build-tools.sh

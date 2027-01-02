@@ -30,3 +30,22 @@ services:
   dns: # UDP
     image: coredns/coredns:1.15.0
     ports: ["127.0.0.1:15353:53/udp"]
+  # The closed network of the literal cases, not a service: `make up` does not start it.
+  # docker compose run --rm lab ./bmap-dev
+  lab:
+    profiles: [lab]
+    build:
+      dockerfile_inline: |
+        FROM debian:trixie-slim
+        RUN apt-get update -q && apt-get install -y -q --no-install-recommends iproute2 && rm -rf /var/lib/apt/lists/*
+    network_mode: none
+    cap_add: [NET_ADMIN] # Only over its own network
+    sysctls:
+      net.ipv4.ping_group_range: "65533 65533" # Pings without root: only for this group
+      net.ipv6.conf.all.disable_ipv6: "0"
+      net.ipv6.conf.default.disable_ipv6: "0"
+    environment:
+      BMAP_LAB: "1"
+    volumes: [".:/bmap:ro"]
+    working_dir: /bmap
+    entrypoint: [scripts/lab.sh]

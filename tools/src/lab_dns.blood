@@ -1,0 +1,90 @@
+namespace tools
+
+/// The DNS server of the test lab (RFC 1035). It knows a few names and answers "no such host" to
+/// everything else.
+priv const A: u8 = 1
+priv const PTR: u8 = 12
+priv const AAAA: u8 = 28
+
+priv fn records(name: str, kind: u8) -> Vec<Vec<u8>> {
+    if name == "two.lab" && kind == A { return [[192, 0, 2, 10], [192, 0, 2, 77]] }
+    if name == "six.lab" && kind == AAAA { return [[32, 1, 13, 184, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6]] }
+    if name == "10.2.0.192.in-addr.arpa" && kind == PTR { return [std.bytes.of_str("\x07printer\x03lab\0")] }
+    if name == printer6() && kind == PTR { return [std.bytes.of_str("\x08printer6\x03lab\0")] }
+    []
+}
+
+/// The reverse name of 2001:db8::10.
+priv fn printer6() -> str {
+    let out = "0.1"
+    for _i in 0..22 { out.push(".0") }
+    out.push(".8.b.d.0.1.0.0.2.ip6.arpa")
+    out
+}
+
+priv fn is_known(name: str) -> bool {
+    name == "two.lab" || name == "six.lab" || name == "10.2.0.192.in-addr.arpa" || name == printer6()
+}
+
+/// The answer to a query with one question. None when it is not one.
+pub fn dns_reply(query: [u8]) -> Option<std.bytes.Bytes> {
+    if query.len() < 17 { return .None }
+    let labels: Vec<str> = Vec.new()
+    let at: u64 = 12
+    while at < query.len() && query[at] != 0 {
+        let end = at + 1 + query[at].to_u64()
+        if end >= query.len() { return .None }
+        labels.push(std.text.ascii_lower_str(std.text.from_utf8_slice(query[at + 1..end]) ?? "?"))
+        at = end
+    }
+    if at + 5 > query.len() { return .None }
+    let name = std.text.join(labels, ".")
+    let found = if query[at + 1] == 0 { records(name, query[at + 2]) } else { [] }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(query[0..2])
+    // QR, RD, RA; RCODE 3 when the name does not exist.
+    out.push_byte(129)
+    out.push_byte(if is_known(name) { 128 } else { 131 })
+    out.push_u16_be(1)
+    out.push_u16_be(found.len().to_u16())
+    out.push_u32_be(0)
+    out.push_bytes(query[12..at + 5])
+    for data in found {
+        // The name of the question, its type and class, and 60 seconds.
+        out.push_u16_be(49164)
+        out.push_bytes(query[at + 1..at + 5])
+        out.push_u32_be(60)
+        out.push_u16_be(data.len().to_u16())
+        out.push_bytes(data)
+    }
+    .Some(out)
+}
+
+priv fn serve(fd: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    loop {
+        let query = std.bytes.Bytes.new()
+        let info = std.sys.Net.recv_from(fd, mut query, 512)?
+        if dns_reply(query.view_of()) is .Some(reply) { let _ = std.sys.Net.send_to(fd, info.addr, reply)? }
+    }
+}
+
+/// Answers on port 53 of both loopback addresses until it is killed.
+pub fn run_dns() needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let four = std.sys.bind_udp(std.sys.SocketAddr.localhost(53))?
+    let bound = try std.sys.bind_udp(std.sys.SocketAddr.localhost_v6(53))
+    let six = match move bound {
+        .Ok(fd) => fd,
+        .Err(e) => {
+            std.sys.Net.close_quiet(move four)
+            fail e
+        },
+    }
+    scope {
+        let a = fork { let _ = try serve(four) }
+        let b = fork { let _ = try serve(six) }
+        std.tasks.Task.join_ok(move a)
+        std.tasks.Task.join_ok(move b)
+    }
+    std.sys.Net.close_quiet(move four)
+    std.sys.Net.close_quiet(move six)
+}

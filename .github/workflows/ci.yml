@@ -15,11 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install "jsonschema[format]==4.26.0"
-      - run: python scripts/check.py
+      - uses: ./.github/actions/blood
+      - run: (cd tools && blood check && blood lint && blood test)
+      - run: ./bmap-tools check
 
   build:
     uses: ./.github/workflows/build.yml
